@@ -1,183 +1,84 @@
 /**
- * Type definitions for croc-engine
+ * Interface croc-engine v1 — đề xuất của bootstrap. B quản lý và triển khai; D (VPS worker) và
+ * main process (B) là bên dùng. Chờ B/D review trước khi coi là đã chốt.
+ *
+ * Hợp đồng ngữ nghĩa:
+ * - Đây là nơi DUY NHẤT chạy croc và đọc đầu ra của croc.
+ * - Mỗi lượt truyền (send/receive) là một tiến trình croc riêng, có timeout bắt buộc.
+ * - Gốc bộ file (payload root): `send` gửi NỘI DUNG của `payloadDir`; sau `receive` thành công,
+ *   các file nằm ngay dưới `outDir` theo đúng đường dẫn tương đối trong manifest. B định nghĩa cách
+ *   làm với croc (ví dụ thư mục bọc ngoài) và giữ quy ước này ở mọi nơi.
+ * - `receive` không bao giờ ghi ra ngoài `outDir` (kiểm tra sau khi nhận, lỗi PATH_ESCAPE).
+ * - `done` không bao giờ reject: luôn resolve TransferResult.
+ * - `cancel()` và timeout dừng cả cây tiến trình con (kể cả trên Windows) trước khi `done` resolve.
+ * - Engine không xác minh manifest; bên gọi tự xác minh (shared/node verifyDirectory).
  */
 
-/**
- * Result of a file transfer operation (send or receive)
- */
-export interface TransferResult {
-  success: boolean;
-  code: string;
-  bytesTransferred: number;
-  filesTransferred: number;
-  elapsedMs: number;
+export interface RelayConfig {
+  /** `host:port`, ví dụ `relay.example.com:9009`. */
+  address: string;
+  password: string;
 }
 
-/**
- * Error types that can occur during transfer
- */
-export enum TransferErrorType {
-  /** Timeout occurred (receiver didn't complete in time, or second receiver used same code) */
-  TIMEOUT = "TIMEOUT",
-  /** Wrong relay password or cannot authenticate */
-  RELAY_AUTH_FAILED = "RELAY_AUTH_FAILED",
-  /** Cannot connect to relay */
-  RELAY_CONNECT_FAILED = "RELAY_CONNECT_FAILED",
-  /** Transfer was cancelled by caller */
-  CANCELLED = "CANCELLED",
-  /** croc process exited with non-zero code */
-  PROCESS_EXIT = "PROCESS_EXIT",
-  /** File path security violation (e.g., escaping output directory) */
-  SECURITY_VIOLATION = "SECURITY_VIOLATION",
-  /** Received files are outside intended output directory */
-  PATH_ESCAPE = "PATH_ESCAPE",
-  /** Unknown error */
-  UNKNOWN = "UNKNOWN",
-}
-
-/**
- * Transfer error with detailed information
- */
-export interface TransferError extends Error {
-  type: TransferErrorType;
-  code?: string;
-  stdout?: string;
-  stderr?: string;
-}
-
-/**
- * Progress information from an ongoing transfer
- */
-export interface TransferProgress {
-  /** Bytes transferred so far */
-  bytes: number;
-  /** Total bytes to transfer (may be unknown until transfer starts) */
-  totalBytes?: number;
-  /** Number of files transferred so far */
-  files: number;
-  /** Total files to transfer (may be unknown) */
-  totalFiles?: number;
-  /** Transfer speed in bytes per second */
-  bytesPerSecond: number;
-  /** Percentage complete (0-100), if totalBytes is known */
-  percentage?: number;
-  /** Raw progress string from croc */
-  raw: string;
-}
-
-/**
- * EventEmitter-like object returned by send/receive operations
- */
-export interface TransferOperationBase {
-  /**
-   * Register a callback for progress updates
-   */
-  on(event: "progress", listener: (progress: TransferProgress) => void): this;
-
-  /**
-   * Register a callback for successful completion
-   */
-  on(event: "done", listener: (result: TransferResult) => void): this;
-
-  /**
-   * Register a callback for errors
-   */
-  on(event: "error", listener: (error: TransferError) => void): this;
-
-  /**
-   * Register a callback for any event
-   */
-  on(event: string, listener: (...args: unknown[]) => void): this;
-
-  /**
-   * Register a one-time listener
-   */
-  once(event: string, listener: (...args: unknown[]) => void): this;
-
-  /**
-   * Remove a listener
-   */
-  off(event: string, listener: (...args: unknown[]) => void): this;
-
-  /**
-   * Remove all listeners
-   */
-  removeAllListeners(event?: string): this;
-
-  /**
-   * Cancel the ongoing transfer immediately
-   * Will terminate the croc process and any child processes
-   */
-  cancel(): Promise<void>;
-
-  /**
-   * Check if the transfer is still running
-   */
-  isActive(): boolean;
-}
-
-/**
- * Options for sending files
- */
 export interface SendOptions {
-  /** Directory containing files to send */
   payloadDir: string;
-  /** croc code phrase to use (or will use code from code parameter if provided) */
+  /** Code croc dùng một lần do server cấp. Không ghi log. */
   code: string;
-  /** Relay server address (host:port) */
-  relay: string;
-  /** Relay password */
-  pass: string;
-  /** Timeout in milliseconds */
+  relay: RelayConfig;
   timeoutMs: number;
 }
 
-/**
- * Options for receiving files
- */
 export interface ReceiveOptions {
-  /** croc code to use */
   code: string;
-  /** Output directory where files will be received */
+  /** Thư mục tạm rỗng; bên gọi tạo trước và dọn khi lỗi. */
   outDir: string;
-  /** Relay server address (host:port) */
-  relay: string;
-  /** Relay password */
-  pass: string;
-  /** Timeout in milliseconds */
+  relay: RelayConfig;
   timeoutMs: number;
+  /** Dừng và báo SIZE_LIMIT_EXCEEDED khi đã nhận quá số byte này. */
+  maxBytes?: number;
 }
 
-/**
- * Result of send operation
- */
-export interface SendOperation extends TransferOperationBase {
-  kind: "send";
+export interface TransferProgress {
+  bytesDone: number;
+  /** null nếu croc chưa báo tổng dung lượng. */
+  bytesTotal: number | null;
 }
 
-/**
- * Result of receive operation
- */
-export interface ReceiveOperation extends TransferOperationBase {
-  kind: "receive";
+export const ENGINE_ERROR_CODES = [
+  'TIMEOUT',
+  'CANCELLED',
+  'PEER_DISCONNECTED',
+  'RELAY_UNREACHABLE',
+  'RELAY_AUTH_FAILED',
+  'SIZE_LIMIT_EXCEEDED',
+  'PATH_ESCAPE',
+  'CROC_NOT_FOUND',
+  'CROC_FAILED',
+] as const;
+export type EngineErrorCode = (typeof ENGINE_ERROR_CODES)[number];
+
+export interface EngineError {
+  code: EngineErrorCode;
+  message: string;
 }
 
-/**
- * Information about where to find the croc executable
- */
-export interface CrocExecutableInfo {
-  /** Absolute path to croc executable */
-  path: string;
-  /** Environment where it was found (dev, packaged, container) */
-  environment: "dev" | "packaged" | "container";
+export type TransferResult = { ok: true; bytes: number } | { ok: false; error: EngineError };
+
+export interface Transfer {
+  readonly done: Promise<TransferResult>;
+  /** Đăng ký nhận tiến trình; trả về hàm huỷ đăng ký. */
+  onProgress(listener: (progress: TransferProgress) => void): () => void;
+  /** Huỷ lượt truyền. Gọi nhiều lần hoặc sau khi xong không có tác dụng. */
+  cancel(): void;
 }
 
-/**
- * Platform type
- */
-export type Platform = "win32" | "darwin" | "linux";
-
-/**
- * Architecture type
- */
-export type Architecture = "x64" | "arm64" | "ia32";
+export interface CrocEngine {
+  send(options: SendOptions): Transfer;
+  receive(options: ReceiveOptions): Transfer;
+  /**
+   * Sinh code croc dùng một lần (≥ 128 bit, bộ sinh số ngẫu nhiên an toàn mật mã) đúng định dạng
+   * croc chấp nhận. Đặt ở đây vì định dạng phụ thuộc croc. B cần kiểm chứng cách relay chia phòng
+   * theo code để nhiều lượt chạy song song không đụng phòng nhau.
+   */
+  generateCode(): string;
+}
