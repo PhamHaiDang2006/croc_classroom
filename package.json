@@ -1,32 +1,24 @@
 {
   "name": "croc-classroom",
+  "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Giao–nộp bài tập qua croc: monorepo gồm app desktop, server điều phối và các gói dùng chung.",
+  "description": "Assignment distribution and collection using croc",
   "workspaces": [
-    "packages/shared",
-    "packages/croc-engine",
-    "apps/server",
-    "apps/desktop"
+    "packages/*",
+    "apps/*"
   ],
   "engines": {
-    "node": ">=24.11.0"
+    "node": ">=20.0.0"
   },
   "scripts": {
-    "build": "npm run build --workspaces --if-present",
-    "typecheck": "tsc -p tsconfig.json",
-    "lint": "eslint .",
-    "test": "vitest run",
-    "test:watch": "vitest",
-    "check": "npm run lint && npm run typecheck && npm run test && npm run build"
+    "setup": "npm install",
+    "lint": "eslint . --ext .ts,.tsx",
+    "type-check": "tsc --noEmit",
+    "test": "vitest"
   },
   "devDependencies": {
-    "@eslint/js": "^10.0.1",
-    "@types/node": "^24.19.2",
-    "eslint": "^10.15.0",
-    "globals": "^17.14.0",
-    "typescript": "~6.0.3",
-    "typescript-eslint": "^8.73.0",
-    "vitest": "^5.1.0"
+    "@types/node": "^20.0.0",
+    "typescript": "^5.3.0"
   }
 }
