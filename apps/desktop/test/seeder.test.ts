@@ -1,9 +1,12 @@
 import { once } from 'node:events';
 import { randomUUID } from 'node:crypto';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import type { IncomingMessage } from 'node:http';
+import { connect, createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { WebSocketServer } from 'ws';
+import type WebSocket from 'ws';
 import { expect, it, vi } from 'vitest';
 import { ClientMessageSchema, WS_SUBPROTOCOL, type ClientMessage } from '@croc-classroom/shared';
 import { fixtureClientConfig } from '@croc-classroom/shared/fixtures';
@@ -14,7 +17,39 @@ import { LocalFiles } from '../src/main/files.js';
 import { Jobs } from '../src/main/jobs.js';
 import { RestClient } from '../src/main/rest.js';
 
-it('announces verified payloads and serves the requested ticket over authenticated WebSocket', async () => {
+async function supportsLoopback() {
+  const server = createServer((socket) => socket.destroy());
+  try {
+    await new Promise<void>((resolve, reject) => {
+      server.once('error', reject);
+      server.listen(0, '127.0.0.1', resolve);
+    });
+    const address = server.address();
+    if (!address || typeof address === 'string') return false;
+    return await new Promise<boolean>((resolve) => {
+      const socket = connect({ host: '127.0.0.1', port: address.port });
+      let settled = false;
+      const finish = (result: boolean) => {
+        if (settled) return;
+        settled = true;
+        socket.destroy();
+        resolve(result);
+      };
+      socket.once('connect', () => finish(true));
+      socket.once('error', () => finish(false));
+      socket.setTimeout(100, () => finish(false));
+    });
+  } catch {
+    return false;
+  } finally {
+    if (server.listening)
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+}
+
+const loopbackAvailable = await supportsLoopback();
+
+it.skipIf(!loopbackAvailable)('announces verified payloads and serves the requested ticket over authenticated WebSocket', async () => {
   const root = await mkdtemp(join(tmpdir(), 'classroom-seeder-'));
   const server = new WebSocketServer({ host: '127.0.0.1', port: 0, path: '/ws' });
   await once(server, 'listening');
@@ -48,6 +83,12 @@ it('announces verified payloads and serves the requested ticket over authenticat
     false,
   );
   const messages: ClientMessage[] = [];
+  const connected = new Promise<[WebSocket, IncomingMessage]>((resolve) => {
+    server.once('connection', (peer, request) => {
+      peer.on('message', (raw: Buffer) => messages.push(ClientMessageSchema.parse(JSON.parse(raw.toString()))));
+      resolve([peer, request]);
+    });
+  });
   try {
     const id = randomUUID(),
       ticketId = randomUUID(),
@@ -57,12 +98,10 @@ it('announces verified payloads and serves the requested ticket over authenticat
     await mkdir(out);
     await writeFile(join(dir, 'đề.txt'), 'đề');
     await files.keep(id, dir, await computeManifest(dir));
-    const connected = once(server, 'connection');
     client.connect();
     const [peer, request] = await connected;
     expect(request.headers.authorization === 'Bearer ' + token).toBe(true);
     expect(peer.protocol).toBe(WS_SUBPROTOCOL);
-    peer.on('message', (raw: Buffer) => messages.push(ClientMessageSchema.parse(JSON.parse(raw.toString()))));
     await vi.waitFor(() => expect(messages[0]?.type).toBe('hello'));
     peer.send(
       JSON.stringify({

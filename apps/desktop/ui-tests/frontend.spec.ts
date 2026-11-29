@@ -45,14 +45,31 @@ test("student joins, receives files and sees a receipt only after submission com
     page.getByRole("button", { name: /Mở thư mục bài/ }),
   ).toBeVisible();
   await page.getByRole("button", { name: "Chọn thư mục bài làm" }).click();
-  await page.getByRole("button", { name: /Gửi bài nộp/ }).click();
+  await page.getByRole("button", { name: /Cần chú ý/ }).click();
+  await expect(page.getByRole('button', { name: 'Mở bài tập' })).toBeVisible();
+  await page.getByRole('button', { name: 'Mở bài tập' }).click();
+  await page.getByRole("button", { name: "Kiểm tra bài nộp" }).click();
+  const review = page.getByRole('dialog', { name: 'Kiểm tra bài nộp' });
+  await expect(review).toContainText('src/main.ts');
+  await expect(review).toContainText('Đây là lần nộp đầu tiên');
+  await review.getByRole('button', { name: 'Quay lại' }).click();
+  await expect(page.getByRole('heading', { name: 'Biên nhận mẫu' })).not.toBeVisible();
+  await page.getByRole('button', { name: 'Kiểm tra bài nộp' }).click();
+  await review.getByRole('button', { name: 'Xác nhận gửi bài' }).click();
   await expect(
     page.getByRole("heading", { name: "Biên nhận mẫu" }),
   ).not.toBeVisible();
   await expect(
     page.getByRole("heading", { name: "Biên nhận mẫu" }),
   ).toBeVisible();
-  await page.screenshot({ path: '../../docs/screenshots/frontend-student.png', fullPage: true });
+  await page.getByRole('button', { name: 'Kiểm tra bài nộp' }).click();
+  await expect(review).toContainText('Máy chủ đang giữ phiên bản 1');
+  await review.getByRole('button', { name: 'Quay lại' }).click();
+  await page.getByRole('button', { name: /Cần chú ý/ }).click();
+  await expect(page.getByText('Bạn không có bài nào cần xử lý.')).toBeVisible();
+  await page.getByRole('button', { name: 'Cài đặt', exact: true }).click();
+  await page.getByLabel('Nhắc trên máy này').check();
+  await expect(page.getByLabel('Nhắc trên máy này')).toBeChecked();
 });
 
 test("login rejects bad credentials and accepts the documented demo account", async ({
@@ -67,7 +84,7 @@ test("login rejects bad credentials and accepts the documented demo account", as
   await page.getByLabel("Mật khẩu", { exact: true }).fill("matkhau-gv-123");
   await page.getByRole("button", { name: "Đăng nhập", exact: true }).click();
   await expect(
-    page.getByRole("heading", { name: "Giao bài. Giữ nhịp lớp học." }),
+    page.getByRole("heading", { name: "Sổ giao bài" }),
   ).toBeVisible();
 });
 
@@ -93,7 +110,7 @@ test("student accounts, settings and deletion confirmation work", async ({
   ).toBeVisible();
 });
 
-test("desktop and mobile have no page overflow; capture the new frontend", async ({
+test("desktop and mobile layouts fit the viewport and allow logout", async ({
   page,
 }) => {
   const errors: string[] = [];
@@ -103,15 +120,7 @@ test("desktop and mobile have no page overflow; capture the new frontend", async
   await expect(
     page.getByText("sao-mai-xanh-042", { exact: true }),
   ).toBeVisible();
-  await page.screenshot({
-    path: "../../docs/screenshots/frontend-desktop.png",
-    fullPage: true,
-  });
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.screenshot({
-    path: "../../docs/screenshots/frontend-mobile.png",
-    fullPage: true,
-  });
   expect(
     await page.evaluate(
       () => document.documentElement.scrollWidth <= window.innerWidth,
@@ -119,7 +128,7 @@ test("desktop and mobile have no page overflow; capture the new frontend", async
   ).toBe(true);
   expect(errors).toEqual([]);
   await page.getByRole('button', { name: 'Đăng xuất', exact: true }).filter({ visible: true }).click();
-  await expect(page.getByRole('heading', { name: 'Vào lớp học của bạn' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Đăng nhập lớp học' })).toBeVisible();
 });
 
 test('failed transfer never creates a success receipt', async ({ page }) => {
@@ -127,10 +136,13 @@ test('failed transfer never creates a success receipt', async ({ page }) => {
   await page.getByLabel('Mã bài từ giảng viên').fill('sao-mai-xanh-042');
   await page.getByRole('button', { name: 'Tham gia bài' }).click();
   await page.getByRole('button', { name: 'Chọn thư mục bài làm' }).click();
-  await page.getByRole('button', { name: /Gửi bài nộp/ }).click();
+  await page.getByRole('button', { name: 'Kiểm tra bài nộp' }).click();
+  await page.getByRole('button', { name: 'Xác nhận gửi bài' }).click();
   await expect(page.getByText('Truyền file thất bại', { exact: true })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Biên nhận mẫu' })).not.toBeVisible();
-  await expect(page.getByRole('button', { name: /Gửi bài nộp/ })).toBeEnabled();
+  await page.getByRole('button', { name: /Cần chú ý/ }).click();
+  await page.getByRole('button', { name: 'Thử nộp lại' }).click();
+  await expect(page.getByRole('dialog')).toContainText('src/main.ts');
 });
 
 test('native IPC errors are displayed without silently switching to mock data', async ({ page }) => {

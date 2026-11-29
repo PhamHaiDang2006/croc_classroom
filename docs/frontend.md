@@ -66,34 +66,6 @@ Playwright kiểm tra tạo bài, đăng nhập sai/đúng, nhận/nộp, thất
 quản lý SV, cài đặt, xác nhận xoá, lỗi bridge thật, mobile/logout và tràn ngang.
 Đây là E2E giao diện với mock IPC, chưa phải E2E truyền file thật.
 
-## Đối chiếu 20 tiêu chí thiết kế
-
-Không có giao diện trước đó: không thể tạo ảnh before trung thực. Ảnh frontend mới
-nằm trong `docs/screenshots/`, được chụp bằng test trên trình duyệt.
-
-| Tiêu chí cần tránh | Cách áp dụng |
-|---|---|
-| Gradient tím hoặc chuyển sắc | Nền trung tính #f5f5ef, xanh lớp học #365e3f; không gradient |
-| Chữ gradient | Toàn bộ chữ màu đặc |
-| Glow màu | Độ sâu từ surface và border 10%; không glow |
-| Blob/orb bóng | Không sử dụng |
-| Emoji trong nhãn/nav | Nhãn văn bản, ký hiệu đơn sắc và logo SVG |
-| Pill badge trên headline | Không có badge quảng cáo |
-| Headline dùng cho mọi sản phẩm | Headline nói về giao bài/lớp học |
-| Hype/exclamation | Nội dung nghiệp vụ, không số liệu tiếp thị hoặc lời cường điệu |
-| Mọi thứ căn giữa | Sidebar, danh sách, bảng và nội dung căn trái |
-| Nhiều primary CTA | Một CTA chính theo màn hình/trạng thái; dialog modal làm nền inert |
-| Review/user count không nguồn | Không có testimonial; số bài/sinh viên từ IPC, mock được gắn nhãn |
-| Spacing ngoài lưới | Khoảng cách/padding theo 4, 8, 12, 16, 24, 32, 48, 64, 96 |
-| Mọi thứ bo tròn hoàn toàn | Card 12–16px; button/input 8px; không capsule |
-| Một sans weight 800 | Be Vietnam Pro đóng gói cục bộ, chỉ 400/500 |
-| Stat banner số không đo | Không có banner thống kê marketing |
-| Nhãn uppercase tracking rộng | Sentence case, không uppercase hoặc tracking rộng |
-| Icon tile ở mọi card | Card bài tập dùng tên, trạng thái, hạn; không icon tile |
-| Feature card giống nhau mơ hồ | Danh sách bài tập thật theo DTO, không feature quảng cáo |
-| Bounce/pulse tự chạy | Không animation tự chạy; hover/focus 160ms ease-out, tôn trọng reduced motion |
-| Thiếu điểm nhấn sản phẩm | Panel mã giao bài màu xanh sáng, copy được và chỉ hiện khi phát hành |
-
 ## Chưa kiểm chứng
 
 Electron main/preload, worker và engine croc thật vẫn thuộc B/D. Chưa kiểm chứng
