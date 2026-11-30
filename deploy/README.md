@@ -4,13 +4,13 @@ Triển khai trên VPS bằng Docker Compose. Gồm ba dịch vụ: Caddy (HTTPS
 
 Thiết kế: mục 5, 7.1, 13 và 14 trong [system-design.md](../docs/system-design.md).
 
-## Trạng thái
+## Thành phần
 
-Compose, Caddyfile và `.env.example` đã được dựng. Đây là **scaffold**, chưa phải
-stack đã triển khai. Nhánh frontend đã thêm `apps/server/Dockerfile` build từ gốc
-workspace, chạy bằng user `node` (UID/GID 1000). Hợp đồng vẫn chờ review nhóm.
-Image build server và croc-engine, tải croc 10.7.0 Linux x64 có kiểm SHA-256. Worker dùng relay nội bộ qua WORKER_RELAY_ADDRESS, desktop nhận địa chỉ công khai qua RELAY_ADDRESS. Kho file nằm dưới /data/payloads.
-Xem [bàn giao D](../docs/handoffs/D.md) và [yêu cầu hợp đồng D](../docs/handoffs/D-contract-requests.md).
+- `docker-compose.yml`: Caddy, server (build từ [`apps/server/Dockerfile`](../apps/server/Dockerfile) ở gốc workspace,
+  chạy bằng user `node` UID/GID 1000) và croc relay 10.7.0 có mật khẩu.
+- Image server build shared, croc-engine và server, tải croc 10.7.0 Linux x64 có kiểm SHA-256.
+- Worker dùng relay nội bộ qua `WORKER_RELAY_ADDRESS`; app desktop nhận địa chỉ relay công khai qua `RELAY_ADDRESS`.
+- Kho file nằm dưới `/data/payloads`.
 
 ## Yêu cầu
 
@@ -75,7 +75,7 @@ chứng HTTPS, server, relay hay truyền file.
 - Sao lưu nhất quán SQLite và file bằng cách dừng service server trước khi đóng
   gói dữ liệu, rồi khởi động lại. Thử khôi phục vào môi trường riêng trước khi
   dùng bản sao lưu; không coi việc tạo archive là kiểm chứng khôi phục.
-- Cập nhật sau khi có release/image được review:
+- Cập nhật lên phiên bản mới:
 
   ```powershell
   docker compose pull
@@ -83,7 +83,5 @@ chứng HTTPS, server, relay hay truyền file.
   docker compose ps
   ```
 
-- Relay croc 10.7.0 đã được thử gửi/nhận file qua loopback trên Windows, không dùng
-  Docker; chưa kiểm thử backup/restore, nâng cấp, cấp chứng chỉ hoặc relay từ mạng trường.
-  Cần kiểm tra TCP tới cả năm cổng từ mạng trường thật; mô phỏng local không thay
-  thế phép thử này.
+- Trước khi dùng cho lớp học, kiểm tra kết nối TCP tới cả năm cổng relay từ mạng trường thật;
+  mô phỏng local không thay thế phép thử này.

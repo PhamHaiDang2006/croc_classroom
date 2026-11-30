@@ -1,37 +1,24 @@
 # apps/server/src/vps-worker
 
-Chạy croc trên VPS qua [`packages/croc-engine`](../../../../packages/croc-engine/README.md) và quản lý kho file `/data`.
-Các module khác chỉ yêu cầu worker "mở một lượt nhận/gửi". Không module nào khác tự chạy croc.
+Kho file trên VPS. Tiến trình croc của VPS do [`distribution`](../distribution/README.md) chạy qua
+[`packages/croc-engine`](../../../../packages/croc-engine/README.md); module này chỉ quản lý thư mục lưu trữ.
 
 Thiết kế: mục 5, 7.3, 7.5, 7.6 và 13 trong [system-design.md](../../../../docs/system-design.md).
 
-## Trạng thái hiện tại
+## Bố cục
 
-Chưa triển khai. Cần shared ticket/manifest schema, interface croc-engine từ B,
-quyền worker xác nhận kết quả và cấu hình server/data directory được C chốt. Xem
-[yêu cầu hợp đồng D](../../../../docs/handoffs/D-contract-requests.md). Các luồng
-nhận/gửi, giới hạn dung lượng và phục hồi restart chưa được kiểm thử.
+Dữ liệu nằm dưới `DATA_DIR/payloads/<assignmentId>/<storageRef>/`. `storageRef` là ID vé đã nhận file đó:
+bản đề của bài, hoặc từng phiên bản bài nộp. Lượt nhận ghi thẳng vào thư mục của vé, được xác minh theo manifest
+rồi mới được ghi nhận; lỗi hoặc bị từ chối thì thư mục bị xoá.
 
-## Việc cần làm
+## `PayloadStore` (`store.ts`)
 
-- [ ] Bố cục `/data`:
-  - `db/`: file SQLite.
-  - `assignments/<id>/payload/`: bản đề đã xác minh.
-  - `submissions/<assignmentId>/<studentId>/current/`: bài nộp mới nhất.
-  - `tmp/`: thư mục nhận tạm.
-- [ ] Hai bể tiến trình croc riêng (mục 13):
-  - **Phát đề**: tối đa 10 lượt cùng lúc.
-  - **Nộp bài + giảng viên tải đề lên + giảng viên thu bài**: tối đa 10 lượt cùng lúc.
-- [ ] Nhận (`gv_tai_len`, `nop_bai`):
-  - [ ] Kiểm tra dung lượng đĩa còn trống trước khi nhận.
-  - [ ] Nhận vào `tmp/`; theo dõi dung lượng và dừng croc nếu vượt giới hạn.
-  - [ ] Xác minh theo manifest.
-  - [ ] Chuyển vào kho bằng thao tác rename nguyên tử.
-- [ ] Gửi (`phat_de`, `gv_thu_bai`): gửi từ kho.
-- [ ] Dọn `tmp/` khi lỗi, khi vé hết hạn, và khi server khởi động lại.
-- [ ] Báo kết quả từng lượt cho [`assignments`](../assignments/README.md), [`distribution`](../distribution/README.md), [`submissions`](../submissions/README.md).
-- [ ] Kiểm thử tích hợp với relay cục bộ:
-  - [ ] Một lượt nhận và một lượt gửi trọn vẹn.
-  - [ ] Nhận vượt dung lượng thì bị dừng.
-  - [ ] Manifest sai thì không có gì vào kho.
-  - [ ] Bể tiến trình đầy thì từ chối mở lượt mới.
+- `create` / `path` / `remove` / `purge`: tạo, tra, xoá thư mục của một vé hoặc cả bài; ID được kiểm tra trước khi ghép đường dẫn.
+- `gc`: xoá các bản bài nộp cũ đã được thay (bảng `payload_gc`) sau khi không còn lượt thu nào dùng.
+- `recover` (khi khởi động): huỷ vé dở dang, hoàn tất xoá các bài đang xoá dở, khôi phục `holdings` của giảng viên,
+  và xoá mọi thư mục không còn được bài hoặc bài nộp nào tham chiếu.
+
+## Giới hạn
+
+- Số lượt croc đồng thời của VPS theo `LIMIT_VPS_TRANSFER_SLOTS`, trong đó phát đề tối đa `LIMIT_VPS_DISTRIBUTION_SLOTS` (mặc định 10 / 10).
+- Lượt nhận bị croc-engine dừng khi vượt dung lượng khai báo trong manifest.

@@ -6,4 +6,4 @@
 
 `files.ts` tạo bản chụp file do người dùng chọn và duy trì cache theo tài khoản và server. Cache được kiểm toàn bộ khi khôi phục và trước khi chia sẻ. `folders.ts` ánh xạ ID server sang thư mục do ứng dụng quản lý trong địa điểm người dùng chọn. Bản làm bài được giữ riêng để SV có thể sửa. Khi thu phiên bản mới, app xác minh bản mới trước khi thay thư mục cũ.
 
-[Cách chạy và đóng gói](../../README.md) · [Kết quả kiểm chứng](../../../../docs/handoffs/B.md)
+Test: `apps/desktop/test/` (file, seeder, transfer, nhắc hạn). [Cách chạy và đóng gói](../../README.md)

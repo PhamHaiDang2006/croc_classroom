@@ -1,77 +1,47 @@
 # tests/e2e
 
-Kiểm thử đầu–cuối với server, relay và nhiều app (hoặc client chạy không giao diện) cùng lúc.
+Kiểm thử đầu–cuối với server, relay và nhiều app cùng lúc.
 
 Thiết kế: mục 2 (chống mục tiêu), 7, 14 và 15 trong [system-design.md](../../docs/system-design.md).
 
-## Trạng thái
+## Kịch bản lớp học (`classroom.mjs`)
 
-Chưa có harness E2E truyền file của ứng dụng. E2E cần server, croc-engine thật
-và client không giao diện từ các vai trò C/B; D điều phối môi trường/kịch bản
-nhưng chủ module sửa lỗi thuộc phần mình.
+Dựng toàn hệ thống trên một máy: croc relay 10.7.0 trên loopback, server với CSDL tạm, và hai app Electron
+(giảng viên, sinh viên) điều khiển qua Playwright bằng chính API `window.croc`. Không dùng mock hay vé giả.
 
-`node --test tests/e2e/deploy.test.mjs` kiểm tra cấu hình Compose qua Docker
-Compose CLI với giá trị giả; không cần Docker daemon. Đây là test cấu hình,
-không phải E2E hoặc test relay thật.
+```bash
+npm ci
+node packages/croc-engine/scripts/download.mjs
+npm run build
+node tests/e2e/classroom.mjs
+```
 
-## Phụ thuộc trước khi tự động hóa
+Trên Linux không có màn hình, chạy lệnh cuối qua `xvfb-run`. Dữ liệu tạm bị xoá khi kịch bản kết thúc.
 
-- Shared v1 chốt ticket ID, trạng thái, lỗi, correlation và quy tắc retry.
-- Worker cung cấp kiểm soát được giới hạn đồng thời, timeout, huỷ và fixture file.
-- Server có cấu hình test cô lập, reset dữ liệu an toàn và tài khoản fixture.
-- Client test dùng đúng interface main/croc-engine; không tự tạo giao thức mock
-  riêng hoặc dùng mock để tuyên bố đã xác minh truyền file thật.
-- Mỗi kết quả ghi commit, lệnh, môi trường và phân biệt unit/mock, local relay,
-  VPS/mạng thật.
+Kịch bản kiểm tra lần lượt:
 
-## Bộ tình huống vé và worker cần tự động hóa
+1. Giảng viên đăng nhập, nhập CSV; sinh viên kích hoạt tài khoản.
+2. Giảng viên tạo bài, tải đề lên VPS và phát hành; sinh viên tham gia bằng code phrase.
+3. Giữ kín lượt VPS duy nhất bằng một lượt tải lên không có bên gửi: sinh viên phải xếp hàng, vé treo hết hạn,
+   sinh viên nhận `ticket.ready` rồi nhận đề từ VPS và xác minh nội dung (tên file tiếng Việt).
+4. Sinh viên nộp hai phiên bản; mỗi lần có biên nhận đúng phiên bản và app giảng viên tự thu bài về thư mục.
+5. Giảng viên bật chia sẻ lại; sinh viên nhận lại đề từ máy giảng viên (seeder đã xác thực).
+6. Giảng viên xoá bài; sinh viên không còn thấy bài.
 
-Dùng interface và fixture v1 sau khi review; không xem `FakeTicketIssuer` của C là
-implementation của D. Các kịch bản sau **chưa có test D**, và chưa được đánh dấu đạt:
+## Kiểm tra cấu hình triển khai (`deploy.test.mjs`)
 
-| Tình huống | Kết quả cần kiểm tra |
-|---|---|
-| Hai yêu cầu nộp cùng SV/bài | Vé mới thay vé cũ; callback vé cũ không tạo phiên bản. |
-| Thu bài của hai SV cùng lúc | Hai vé khác phiên bản không huỷ lẫn nhau. |
-| Vé nộp đã commit, callback lặp | Cùng biên nhận, không thêm version hoặc dọn file đang dùng. |
-| Kết quả đến sau timeout/huỷ | Không commit hoặc phát hành sai; slot được giải phóng đúng một lần. |
-| Thu v1 trong khi v2 được commit | File v1 còn đến khi lượt thu kết thúc; sau đó dọn được an toàn. |
-| Queue FIFO, VPS đầy, seeder rảnh/bận | Đúng thứ tự chọn nguồn, không vượt slot; huỷ không làm kẹt hàng đợi. |
-| `serve.accept` muộn hoặc lặp | Không cấp lại slot, không đánh thức sai vé. |
-| Restart và reconnect | Vé chưa kết thúc được huỷ theo hợp đồng; dọn tạm và đồng bộ lại, không giữ slot mãi. |
-| Manifest sai hoặc vượt giới hạn nhận | Không đưa file chưa xác minh vào kho, dọn file tạm. |
-| Xoá bài đồng thời có lượt truyền | Không còn lượt/vé/file phát sinh sau khi xoá hoàn tất; retry và restart an toàn. |
+`node --test tests/e2e/deploy.test.mjs` kiểm tra cấu hình Compose qua Docker Compose CLI với giá trị giả; không cần
+Docker daemon. Đây là test cấu hình, không khởi động container hay relay.
 
-## Việc cần làm
+## Chưa tự động hoá
 
-- [ ] Môi trường kiểm thử:
-  - [ ] Docker Compose chạy server và relay trên máy cục bộ.
-  - [ ] Nhiều client: dùng các module trong [`apps/desktop/src/main`](../../apps/desktop/src/main/README.md), chạy không giao diện.
-  - [ ] Giả lập được IP công khai và subnet LAN cho từng client.
+Các tình huống sau cần nhiều máy hoặc mạng thật, chưa có trong kịch bản trên:
 
-## Kịch bản
+- Sinh viên 2 cùng LAN nhận đề từ sinh viên 1; hai máy cùng IP công khai nhưng khác subnet **không** được ghép là cùng LAN.
+- Seeder gửi file sai manifest, hoặc tắt máy giữa chừng: phát hiện, hết hạn vé và nhận lại từ nguồn khác.
+- Giảng viên tắt app: sinh viên vẫn nhận đề và nộp bài được.
+- Nộp trễ, nộp vượt dung lượng; sinh viên không xem hay tải được bài nộp của người khác (đã có test API ở server).
+- Tên file tiếng Việt truyền qua lại giữa Windows, macOS và Linux.
+- Thử trong một buổi học thật: đo thời gian phát đề cho cả lớp, tỉ lệ nhận đề qua LAN, ghi lại lỗi gặp phải.
 
-- [ ] Giảng viên tạo bài. Code phrase chỉ dùng được sau khi VPS đã xác minh đề.
-- [ ] Sinh viên 1 nhận đề từ VPS. Sinh viên 2 cùng LAN nhận từ sinh viên 1.
-- [ ] Hai máy cùng IP công khai nhưng khác subnet thì **không** được ghép là cùng LAN.
-- [ ] File từ seeder sai manifest: phát hiện và fallback; chỉ loại/cấm nguồn theo chính sách có bằng chứng đã được duyệt.
-- [ ] Seeder tắt máy giữa chừng: vé hết hạn, sinh viên nhận lại từ nguồn khác.
-- [ ] VPS đã đầy phiên: dùng seeder qua Internet, hoặc xếp hàng rồi nhận được `ticket.ready`.
-- [ ] Giảng viên tắt app: sinh viên vẫn nhận đề và nộp bài được.
-- [ ] Nộp bài, nộp lại, nộp trễ, nộp vượt dung lượng; biên nhận đúng.
-- [ ] Giảng viên mở app thì tự tải về bản nộp mới nhất của từng sinh viên.
-- [ ] Sinh viên không xem hay tải được bài nộp của người khác.
-- [ ] Tên file tiếng Việt có dấu truyền qua lại giữa Windows, macOS và Linux vẫn xác minh đúng.
-
-## Thử nghiệm thật
-
-- [ ] Thử trong một buổi học thật: một nhóm sinh viên ở lớp, một nhóm ở nhà.
-- [ ] Đo thời gian phát đề cho cả lớp.
-- [ ] Đo tỉ lệ sinh viên nhận đề qua LAN.
-- [ ] Ghi lại lỗi gặp phải.
-
-## Tiêu chí báo cáo
-
-Không đánh dấu đạt các kịch bản LAN, firewall, VPS, nhiều hệ điều hành hoặc tải
-thật khi chỉ dùng mock/container trên cùng máy. Ghi rõ kịch bản chưa chạy và lý do
-trong bàn giao D; giao lỗi chức năng về đúng chủ module theo `team-plan.md`.
+Không đánh dấu đạt các kịch bản LAN, firewall, VPS, nhiều hệ điều hành hoặc tải thật khi chỉ chạy trên cùng một máy.

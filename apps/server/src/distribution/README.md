@@ -1,45 +1,41 @@
 # apps/server/src/distribution
 
-Phân phối đề: cấp vé, chọn nguồn theo **phương án A**, theo dõi seeder đang online qua WebSocket, hàng đợi.
+Phân phối đề và điều phối mọi lượt truyền: cấp vé, chọn nguồn, theo dõi seeder đang online qua WebSocket, hàng đợi,
+và chạy croc phía VPS cho các lượt có VPS tham gia.
 
 Thiết kế: mục 6, 7.4 và 10 (phần WebSocket) trong [system-design.md](../../../../docs/system-design.md).
 
-## Trạng thái hiện tại
+## Cấu trúc
 
-Chưa triển khai. Bị chặn bởi shared v1, REST/WS envelope, quyền xác nhận vé,
-ngữ nghĩa reconnect/queue và chính sách báo sai hash. Xem các đề xuất của D trong
-[`D-contract-requests.md`](../../../../docs/handoffs/D-contract-requests.md).
-Không đánh dấu thuật toán chọn nguồn hay xử lý vé là hoàn tất khi mới có checklist.
+| File | Việc |
+|---|---|
+| `service.ts` | `Distribution` (triển khai `TicketIssuer`): vé, chọn nguồn, hàng đợi, worker croc, kết quả vé, route REST |
+| `peers.ts` | `Peers`: WebSocket `/ws`, xác thực, heartbeat, seeder đang online, gửi/nhận thông điệp |
 
-## Việc cần làm
+## Hành vi
 
-- [ ] WebSocket `/ws`:
-  - [ ] Xác thực bằng token phiên.
-  - [ ] Nhận `hello { localSubnets }`.
-  - [ ] Dò kết nối chết và tự dọn.
-- [ ] Theo dõi seeder online, giữ **trong bộ nhớ**. Với mỗi user lưu: kết nối, IP công khai, subnet LAN, các bài đang chia sẻ, số lượt đang phục vụ.
-- [ ] Chỉ chấp nhận `seed.announce` khi user có bản ghi `holdings` đã xác minh và không bị cấm với bài đó.
-- [ ] `POST /assignments/:id/fetch`: chọn nguồn theo thứ tự:
-  1. Seeder rảnh, **cùng IP công khai VÀ cùng subnet LAN**; chọn người ít được dùng gần đây nhất.
-  2. VPS, nếu số phiên phát đề đang chạy < 10.
+- **WebSocket `/ws`:** xác thực bằng token phiên và subprotocol; nhận `hello { localSubnets }`; heartbeat 15 giây,
+  kết nối chết bị cắt; phiên bị thu hồi hoặc tài khoản bị vô hiệu hoá thì đóng kết nối.
+- **Seeder:** giữ trong bộ nhớ (kết nối, IP công khai, subnet LAN, các bài đang chia sẻ, số lượt đang phục vụ).
+  Chỉ nhận `seed.announce` khi user có bản ghi `holdings` đã xác minh và không bị cấm với bài đó.
+- **Chọn nguồn** cho `POST /assignments/:id/fetch`:
+  1. Seeder rảnh **cùng IP công khai VÀ cùng subnet LAN**, ưu tiên người ít được dùng gần đây nhất.
+  2. VPS, nếu còn lượt phát đề.
   3. Seeder rảnh bất kỳ qua Internet.
-  4. Hàng đợi, ai đến trước được phục vụ trước.
-- [ ] Gửi `serve.request` tới nguồn và chờ `serve.accept` tối đa 5 giây; quá hạn thì chọn nguồn khác.
-- [ ] Vé:
-  - [ ] Sinh code croc ≥ 128 bit; **không** lưu code vào CSDL.
-  - [ ] Hạn vé = `max(2 phút, dung lượng / 100 KB/s)`.
-- [ ] `POST /tickets/:id/result` và `serve.result`:
-  - [ ] Cập nhật vé.
-  - [ ] Người nhận xác minh xong thì thêm vào `holdings` và cập nhật `participants.received_*`.
-  - [ ] Nguồn lỗi 2 lần liên tiếp thì tạm loại.
-  - [ ] Nguồn gửi file sai SHA-256 thì bị **cấm** với bài đó.
-- [ ] Vé hết hạn thì gửi `ticket.cancel` cho cả hai bên và giải phóng lượt.
-- [ ] Khi có nguồn rảnh, lấy người đầu hàng đợi và gửi `ticket.ready`.
-- [ ] **Không bao giờ** gửi IP của máy này cho máy khác.
-- [ ] Unit test thuật toán chọn nguồn, bằng bảng tình huống:
-  - [ ] Cùng LAN.
-  - [ ] Cùng IP công khai nhưng khác subnet (CGNAT).
-  - [ ] VPS đã đầy phiên.
-  - [ ] Không có nguồn nào rảnh, phải xếp hàng.
-  - [ ] Nguồn bị cấm.
-- [ ] Kiểm thử hết hạn vé và kết nối lại sau khi server khởi động lại.
+  4. Hàng đợi theo thứ tự đến; khi có nguồn rảnh thì gửi `ticket.ready`, trong lúc chờ gửi `queue.position`.
+- Seeder được mời bằng `serve.request` và phải `serve.accept` trong thời hạn cấu hình; quá hạn thì thử nguồn khác.
+- Nguồn lỗi hai lần (mất kết nối, sai manifest, hết hạn) bị tạm loại khỏi bài đó trong 60 giây.
+- **Vé:** code croc sinh bằng `CrocEngine.generateCode()` và không lưu vào CSDL; hạn vé tính theo dung lượng
+  (`ticketLifetimeMs`). Vé hết hạn thì gửi `ticket.cancel` cho hai bên và giải phóng lượt.
+- Bên nhận chỉ bắt đầu sau khi bên gửi báo đã giữ phòng relay (`POST /tickets/:id/sender-ready`), vì croc 10.7.0
+  lỗi bắt tay nếu bên nhận vào trước.
+- **Kết quả:** `POST /tickets/:id/result` và `serve.result` cập nhật vé; người nhận đề xác minh xong thì được thêm vào
+  `holdings`. Lượt VPS nhận (tải đề, nộp bài) được xác minh theo manifest rồi mới giao cho `TransferOutcomeHandler`.
+- Khởi động lại: vé đang chạy bị huỷ với lý do `server_restart`, file tạm được dọn (xem [`vps-worker`](../vps-worker/README.md)).
+- Không gửi IP của máy này cho máy khác.
+
+## Kiểm thử
+
+- `apps/server/test/transfer-lifecycle.test.ts`, `apps/server/test/distribution-ready.test.ts`.
+- Luồng thật với relay và hai app Electron, gồm hàng đợi, hết hạn vé và chia sẻ lại: [`tests/e2e`](../../../../tests/e2e/README.md).
+- Chưa có bộ test bảng tình huống riêng cho chọn nguồn theo LAN / CGNAT.

@@ -19,7 +19,7 @@ Thiết kế: mục 7.2 và 8 trong [system-design.md](../../../../docs/system-d
 
 Lệnh CLI tạo / đặt lại mật khẩu GV nằm ở `src/cli.ts`.
 
-## Việc cần làm
+## Chức năng
 
 - [x] Băm mật khẩu bằng Argon2id (m=19 MiB, t=2, p=1); mật khẩu tối thiểu 8 ký tự.
 - [x] `POST /auth/login`: giảng viên đăng nhập bằng `username`, sinh viên bằng `mssv`.
@@ -43,4 +43,4 @@ Lệnh CLI tạo / đặt lại mật khẩu GV nằm ở `src/cli.ts`.
   - [x] Sai mật khẩu nhiều lần thì bị chặn.
   - [x] Sinh viên không gọi được API của giảng viên.
   - [x] Tài khoản bị vô hiệu hoá thì mất phiên.
-- [ ] Đóng kết nối WebSocket khi phiên bị thu hồi: đã có `SessionService.onUserSessionsRevoked()`, chờ D dùng.
+- [x] Đóng kết nối WebSocket khi phiên bị thu hồi (`SessionService.onUserSessionsRevoked()`, nối trong `src/index.ts`).

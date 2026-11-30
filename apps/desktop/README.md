@@ -15,7 +15,7 @@ npm start -w apps/desktop
 
 Nếu môi trường npm chưa tải Electron sau khi cài dependency, chạy `npx --no-install install-electron`. Server chạy riêng. Dùng HTTPS với máy chủ từ xa, hoặc HTTP qua localhost để thử trên cùng máy. Phiên thật cần endpoint đăng nhập và cấu hình. Chức năng truyền file của lớp học cần thêm dịch vụ vé, WebSocket, worker và relay.
 
-Để phát triển riêng giao diện, dùng `npm run dev -w apps/desktop`. Vite preview dùng mock. Xem [bàn giao B](../../docs/handoffs/B.md) để biết phạm vi đã kiểm chứng.
+Để phát triển riêng giao diện, dùng `npm run dev -w apps/desktop`. Vite preview dùng mock, xem [docs/frontend.md](../../docs/frontend.md).
 
 ## Đóng gói và cài thử
 
@@ -33,6 +33,6 @@ docker run --rm --user "$(id -u):$(id -g)" -v "$PWD":/project -w /project/apps/d
 
 DMG cho macOS vẫn phải build trên Mac.
 
-- Windows x64 tạo bộ cài NSIS. Với bản nội bộ chưa ký, kiểm tra nguồn gốc và checksum do nhóm phát hành cung cấp trước khi chọn **More info → Run anyway** nếu Windows cho phép.
+- Windows x64 tạo bộ cài NSIS. Với bản nội bộ chưa ký, kiểm tra nguồn gốc và checksum của bộ cài trước khi chọn **More info → Run anyway** nếu Windows cho phép.
 - macOS tạo DMG. Kéo ứng dụng vào Applications. Nếu Gatekeeper chặn bản nội bộ đã xác minh, dùng mục Privacy & Security của macOS để cho phép riêng ứng dụng.
 - Linux x64 tạo AppImage. Cấp quyền thực thi cho file rồi mở trên máy hỗ trợ AppImage.

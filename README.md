@@ -1,68 +1,11 @@
 # croc-classroom — Giao–Nộp bài tập qua croc
 
-> Nhánh A-Frontend tích hợp renderer React, Electron main/preload, server SQLite, dịch vụ vé, WebSocket và worker croc. Đã thử hai app Electron và relay thật trên Windows. [Cách chạy toàn hệ thống và lặp lại E2E](tests/e2e/README.md).
-
 Ứng dụng desktop (Electron) giúp **một giảng viên** giao bài cho sinh viên bằng **một code phrase duy nhất**
 và nhận bài nộp. File được truyền bằng [croc](https://github.com/schollz/croc), có mã hoá đầu–cuối, qua relay
 riêng đặt trên VPS. Sinh viên đã nhận đề sẽ tự chia sẻ lại cho bạn **cùng mạng LAN**.
 
-## Tài liệu
-
-- **[Chạy frontend](docs/frontend.md)**: `npm run dev -w @croc-classroom/desktop`, mở `http://127.0.0.1:5173`.
-
-- **[Thiết kế hệ thống](docs/system-design.md)**: yêu cầu, các phương án đã cân nhắc, kiến trúc, các luồng nghiệp vụ, bảo mật, dữ liệu, API, rủi ro.
-- **[Bàn giao frontend và bản sửa tích hợp C–D](docs/handoffs/A.md)**: nhánh `codex/frontend`
-  chứa cả C/Backend và D_role; sửa lifecycle/triển khai trước khi xây dựng giao diện.
-
-## Làm việc nhóm 4 người với AI
-
-Repository đã có **phân công theo vai trò A/B/C/D và prompt làm việc**, chưa gán tên
-thành viên. Mốc M0 đang dựng nền chung; các bên cần review hợp đồng giao tiếp
-trước khi phần phụ thuộc được triển khai song song.
-
-| Tài liệu | Mục đích |
-|---|---|
-| [AGENTS.md](AGENTS.md) | Quy tắc AI phải đọc, phạm vi sửa và tiêu chí bàn giao |
-| [Phân công và mốc tích hợp](docs/team-plan.md) | Vai trò 4 người, file chung, phụ thuộc và quy trình PR |
-| [Prompt cho từng người](docs/ai-prompts.md) | Prompt bootstrap M0, prompt chung, A/B/C/D và kiểm tra tích hợp |
-| [Hợp đồng giao tiếp](docs/contracts.md) | Vị trí định nghĩa hợp đồng v1, quy tắc ngữ nghĩa, trạng thái review |
-| [Quyết định và vấn đề mở](docs/decisions.md) | Những điểm cần nhóm thống nhất |
-| [Mẫu bàn giao](docs/handoffs/README.md) | Cách báo kết quả và đề nghị đổi hợp đồng |
-| [Checklist tích hợp](docs/integration-checklist.md) | Điều kiện nghiệm thu theo từng mốc |
-
-Mỗi người dùng checkout/worktree riêng. Dán prompt chung rồi prompt vai trò từ
-`docs/ai-prompts.md`; không để bốn AI sửa đồng thời cùng một thư mục làm việc.
-
-## Lệnh phát triển
-
-Cần Node.js 24 LTS (≥ 24.11) và npm 11. Mọi lệnh chạy ở thư mục gốc.
-
-| Lệnh | Việc |
-|---|---|
-| `npm install` | Cài phụ thuộc cho mọi gói (workspaces); CI dùng `npm ci` |
-| `npm run lint` | ESLint, gồm luật chặn renderer và phần shared dùng cho renderer import Node.js |
-| `npm run typecheck` | Kiểm tra kiểu toàn bộ mã nguồn và test (`tsc -p tsconfig.json`) |
-| `npm test` | Vitest cho mọi gói; test trỏ thẳng vào mã nguồn, không cần build trước |
-| `npm run build` | Build theo thứ tự `shared` → `croc-engine` → `server` (ra `dist/`) |
-| `npm run check` | Chạy cả bốn lệnh trên, giống CI |
-
-Chạy server ở máy (cần build trước):
-
-```bash
-cp apps/server/.env.example apps/server/.env   # sửa RELAY_ADDRESS, RELAY_PASS
-npm run build
-npm run cli -w @croc-classroom/server -- create-lecturer --username giangvien --full-name "Nguyễn Văn Giảng"
-npm start -w @croc-classroom/server
-```
-
-Server tạo `apps/server/data/db/croc-classroom.sqlite` và áp dụng migration khi khởi động;
-`GET /health` trả trạng thái. Đã có: tài khoản (đăng nhập, kích hoạt, nhập CSV, quản lý SV), `/me`,
-`/config`, bài tập (tạo, sửa, xoá, thống kê), `/join`, nộp bài, biên nhận, danh sách và thu bài. Chưa có
-dịch vụ vé của D nên tạo bài / nộp / thu trả 503; đặt `DEV_FAKE_TRANSFERS=true` trong `.env` để các lượt
-truyền tự "thành công" mà không truyền file (chỉ để thử giao diện).
-
-App desktop chưa chạy được: khung Electron do B dựng. Giao diện có thể làm trước với
-`createMockCrocApi()` từ `@croc-classroom/shared/mocks`.
+Repository gồm app desktop (React + Electron), server điều phối (Fastify + SQLite) có dịch vụ vé, WebSocket
+và worker croc, cùng cấu hình triển khai Docker Compose.
 
 ## Tính năng chính
 
@@ -84,43 +27,81 @@ App SV ◄── croc trực tiếp trong LAN ──► App SV
 
 Chi tiết xem mục 5 của [tài liệu thiết kế](docs/system-design.md).
 
-## Cấu trúc thư mục
+## Lệnh phát triển
 
-Mỗi thư mục module có một `README.md` liệt kê việc cần làm.
+Cần Node.js 24 LTS (≥ 24.11) và npm 11. Mọi lệnh chạy ở thư mục gốc.
+
+| Lệnh | Việc |
+|---|---|
+| `npm install` | Cài phụ thuộc cho mọi gói (workspaces); CI dùng `npm ci` |
+| `npm run lint` | ESLint, gồm luật chặn renderer và phần shared dùng cho renderer import Node.js |
+| `npm run typecheck` | Kiểm tra kiểu toàn bộ mã nguồn và test (`tsc -p tsconfig.json`) |
+| `npm test` | Vitest cho mọi gói; test trỏ thẳng vào mã nguồn, không cần build trước |
+| `npm run build` | Build mọi gói: `shared`, `croc-engine`, `server`, `desktop` (ra `dist/`) |
+| `npm run check` | Chạy cả bốn lệnh trên |
+| `node packages/croc-engine/scripts/download.mjs` | Tải croc 10.7.0 cho máy hiện tại, kiểm checksum |
+
+CI (`.github/workflows/ci.yml`) chạy thêm UI test của renderer, test cấu hình Compose và build image server.
+
+### Chạy server ở máy
+
+```bash
+cp apps/server/.env.example apps/server/.env   # sửa RELAY_ADDRESS, RELAY_PASS
+node packages/croc-engine/scripts/download.mjs
+npm run build
+npm run cli -w @croc-classroom/server -- create-lecturer --username giangvien --full-name "Nguyễn Văn Giảng"
+npm start -w @croc-classroom/server
+```
+
+Server tạo CSDL SQLite và áp dụng migration khi khởi động; `GET /health` trả trạng thái. Server cần một croc relay
+đúng `RELAY_ADDRESS`/`RELAY_PASS` để truyền file thật. Đặt `DEV_FAKE_TRANSFERS=true` trong `.env` để các lượt
+truyền tự "thành công" mà không truyền file (chỉ để thử giao diện, không bật trên VPS).
+
+### Chạy app desktop
+
+```bash
+npm start -w apps/desktop
+```
+
+Chỉ làm giao diện thì dùng `npm run dev -w @croc-classroom/desktop` và mở `http://127.0.0.1:5173` (dữ liệu mock,
+xem [docs/frontend.md](docs/frontend.md)). Đóng gói bộ cài: xem [`apps/desktop`](apps/desktop/README.md).
+
+### Chạy toàn hệ thống trên một máy
+
+[`tests/e2e`](tests/e2e/README.md) có kịch bản dựng relay, server và hai app Electron (giảng viên, sinh viên)
+rồi chạy trọn luồng giao đề, nhận đề, nộp bài, thu bài, chia sẻ lại và xoá bài.
+
+## Cấu trúc thư mục
 
 | Thư mục | Nội dung |
 |---|---|
 | [`apps/desktop`](apps/desktop/README.md) | App Electron cho cả giảng viên và sinh viên |
-| [`apps/desktop/src/main`](apps/desktop/src/main/README.md) | Tiến trình chính: API client, croc, chia sẻ lại, cache, IPC |
+| [`apps/desktop/src/main`](apps/desktop/src/main/README.md) | Tiến trình chính: REST, WebSocket, croc, chia sẻ lại, cache, IPC |
 | [`apps/desktop/src/preload`](apps/desktop/src/preload/README.md) | Cầu IPC an toàn giữa tiến trình chính và giao diện |
 | [`apps/desktop/src/renderer`](apps/desktop/src/renderer/README.md) | Giao diện React: các màn hình của giảng viên và sinh viên |
 | [`apps/server`](apps/server/README.md) | Server điều phối |
 | [`apps/server/src/accounts`](apps/server/src/accounts/README.md) | Đăng nhập, phiên, kích hoạt, nhập danh sách sinh viên |
-| [`apps/server/src/assignments`](apps/server/src/assignments/README.md) | Bài tập, code phrase, manifest |
-| [`apps/server/src/distribution`](apps/server/src/distribution/README.md) | Vé, chọn nguồn (phương án A), theo dõi seeder, WebSocket |
+| [`apps/server/src/assignments`](apps/server/src/assignments/README.md) | Bài tập, code phrase, manifest, thống kê |
+| [`apps/server/src/distribution`](apps/server/src/distribution/README.md) | Vé, chọn nguồn, seeder online, hàng đợi, WebSocket |
 | [`apps/server/src/submissions`](apps/server/src/submissions/README.md) | Nộp bài, biên nhận, giảng viên thu bài |
-| [`apps/server/src/vps-worker`](apps/server/src/vps-worker/README.md) | Chạy croc trên VPS, kho file |
-| [`packages/shared`](packages/shared/README.md) | Kiểu dữ liệu, hợp đồng API/WebSocket, manifest, code phrase |
+| [`apps/server/src/vps-worker`](apps/server/src/vps-worker/README.md) | Kho file trên VPS |
+| [`packages/shared`](packages/shared/README.md) | Kiểu dữ liệu, hợp đồng REST/WebSocket/IPC, manifest, code phrase |
 | [`packages/croc-engine`](packages/croc-engine/README.md) | Bọc croc CLI: gửi, nhận, tiến trình, huỷ, timeout |
 | [`deploy`](deploy/README.md) | Docker Compose, Caddy, relay, cấu hình VPS |
-| [`tests/e2e`](tests/e2e/README.md) | Kịch bản kiểm thử đầu–cuối nhiều máy |
+| [`tests/e2e`](tests/e2e/README.md) | Kiểm thử đầu–cuối |
 
-## Thứ tự xây dựng
+## Tài liệu
 
-Nhóm làm theo các mốc M0–M5 trong [team-plan.md](docs/team-plan.md). Thứ tự kỹ thuật dưới đây
-là gợi ý ban đầu của system-design mục 15.
-
-1. [`packages/croc-engine`](packages/croc-engine/README.md) và [`packages/shared`](packages/shared/README.md).
-2. [`deploy`](deploy/README.md): chạy relay và server rỗng trên VPS, **thử kết nối cổng relay từ mạng trường**.
-3. [`apps/server`](apps/server/README.md): tài khoản, bài tập, VPS worker.
-4. [`apps/desktop`](apps/desktop/README.md): đăng nhập, giảng viên tạo bài, sinh viên nhận đề từ VPS.
-5. Chia sẻ lại: [`distribution`](apps/server/src/distribution/README.md) cùng phần seeder trong [`main`](apps/desktop/src/main/README.md).
-6. Nộp bài và giảng viên thu bài: [`submissions`](apps/server/src/submissions/README.md).
-7. Đóng gói cho ba hệ điều hành và [thử nghiệm thật một buổi học](tests/e2e/README.md).
+| Tài liệu | Nội dung |
+|---|---|
+| [Thiết kế hệ thống](docs/system-design.md) | Yêu cầu, kiến trúc, luồng nghiệp vụ, bảo mật, dữ liệu, API, rủi ro |
+| [Hợp đồng giao tiếp](docs/contracts.md) | Hợp đồng REST/WebSocket/IPC và quy tắc ngữ nghĩa |
+| [Quyết định kỹ thuật](docs/decisions.md) | Các quyết định đã chốt và vấn đề còn mở |
+| [Frontend](docs/frontend.md) | Chạy giao diện với mock, các chế độ xem thử |
 
 ## Yêu cầu môi trường
 
 - Node.js 24 LTS, npm 11 (workspaces) — xem quyết định D-001.
 - croc **10.7.0**, được khoá phiên bản và đóng gói kèm app.
-- VPS chạy Docker và Docker Compose, có tên miền (dùng tên miền miễn phí như DuckDNS cũng được).
-- Một máy Mac để build bản macOS.
+- VPS chạy Docker và Docker Compose, có tên miền (tên miền miễn phí như DuckDNS hay sslip.io cũng được).
+- Một máy Mac để build bản macOS; bản Windows build được từ Linux (xem [`apps/desktop`](apps/desktop/README.md)).
