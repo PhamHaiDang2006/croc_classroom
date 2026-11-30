@@ -107,7 +107,11 @@ it.skipIf(!existsSync(binary) || !loopbackAvailable)(
       const options = { relay, code: engine.generateCode(), timeoutMs: 10000 };
       await waitForRelay(server, ports[0]!, output);
       const send = engine.send({ ...options, payloadDir });
-      await delay(250);
+      // croc 10.7.0 needs the sender in the relay room first; wait for the engine's signal.
+      await new Promise<void>((resolve) => send.onReady(resolve));
+      let lateReady = false;
+      send.onReady(() => (lateReady = true));
+      expect(lateReady).toBe(true);
       const receive = engine.receive({ ...options, outDir, maxBytes: 5 });
       expect(await Promise.all([send.done, receive.done])).toEqual([
         { ok: true, bytes: 5 },
@@ -123,6 +127,17 @@ it.skipIf(!existsSync(binary) || !loopbackAvailable)(
       pending.cancel();
       pending.cancel();
       expect(await pending.done).toMatchObject({ ok: false, error: { code: 'CANCELLED' } });
+
+      // Documents why callers wait for onReady: receiver first breaks the handshake on both sides.
+      const early = join(root, 'early');
+      await mkdir(early);
+      const racing = { ...options, code: engine.generateCode() };
+      const receiverFirst = engine.receive({ ...racing, outDir: early });
+      await delay(500);
+      const senderSecond = engine.send({ ...racing, payloadDir });
+      const [late, first] = await Promise.all([senderSecond.done, receiverFirst.done]);
+      expect(late.ok).toBe(false);
+      expect(first.ok).toBe(false);
     } finally {
       server.kill();
       await closed;

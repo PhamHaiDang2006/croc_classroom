@@ -17,7 +17,12 @@ import {toReceipt,type SubmissionRow} from '../submissions/queries.js';
 import {PayloadStore} from '../vps-worker/store.js';
 import {Peers,type Peer} from './peers.js';
 
-interface Operation {ticket:IssuedTicket;sender:string|null;receiver:string|null;submission:string|null;peer?:Peer;transfer?:Transfer;sent:boolean}
+/**
+ * `senderReady`: the sender holds its croc relay room. croc 10.7.0 fails the handshake on both sides
+ * when the receiver joins first, so receivers (worker or client) start only after this flag.
+ * `ready` resolves when the flag is set or the operation leaves `live`.
+ */
+interface Operation {ticket:IssuedTicket;sender:string|null;receiver:string|null;submission:string|null;peer?:Peer;transfer?:Transfer;sent:boolean;senderReady:boolean;ready:Promise<void>;wake:()=>void}
 interface Row {id:string;kind:IssuedTicket['kind'];assignment_id:string;sender_user_id:string|null;receiver_user_id:string|null;submission_id:string|null;status:TicketInfo['status'];failure_reason:TransferFailureReason|null;created_at:string;expires_at:string;finished_at:string|null}
 interface Demand {auth:AuthContext;id:string;ip:string;nets:string[]}
 const now=()=>new Date().toISOString();
@@ -62,13 +67,26 @@ export class Distribution implements TicketIssuer {
   private info(row:Row,user:string):TicketInfo {
     const submission=row.kind==='nop_bai' && row.status==='xong' && row.sender_user_id===user ?
       this.db.prepare('SELECT * FROM submissions WHERE id=?').get(row.submission_id) as SubmissionRow:undefined;
-    return {ticketId:row.id,kind:row.kind,assignmentId:row.assignment_id,status:row.status,failureReason:row.failure_reason,createdAt:row.created_at,expiresAt:row.expires_at,finishedAt:row.finished_at,receipt:submission?toReceipt(submission):null};
+    return {ticketId:row.id,kind:row.kind,assignmentId:row.assignment_id,status:row.status,failureReason:row.failure_reason,createdAt:row.created_at,expiresAt:row.expires_at,finishedAt:row.finished_at,receipt:submission?toReceipt(submission):null,
+      senderReady:this.live.get(row.id)?.senderReady ?? row.status==='xong'};
+  }
+  private markSenderReady(op:Operation){
+    if(op.senderReady || !this.live.has(op.ticket.ticketId))return;
+    op.senderReady=true;op.wake();
+  }
+  private async senderReady(ticketId:string,user:string){
+    const r=this.authorized(ticketId,user);
+    const op=this.live.get(ticketId);
+    if(r.sender_user_id!==user || !op || isTerminalTicketStatus(r.status))throw appError('TICKET_STATE_INVALID');
+    this.markSenderReady(op);
+    return this.info(r,user);
   }
   private authorized(id:string,user:string){
     const r=this.row(id);if(!r || (r.sender_user_id!==user && r.receiver_user_id!==user))throw appError('NOT_FOUND');return r;
   }
   private release(op:Operation){
     if(!this.live.delete(op.ticket.ticketId))return;
+    op.wake();
     if(op.peer)op.peer.busy--;
     const r=this.row(op.ticket.ticketId);
     if(r)for(const user of [op.sender,op.receiver])if(user){
@@ -101,7 +119,9 @@ export class Distribution implements TicketIssuer {
     const ticket:IssuedTicket={ticketId:randomUUID(),kind,assignmentId:id,crocCode:code,totalBytes:total,expiresAt:new Date(Date.now()+ticketLifetimeMs(total,this.config.limits)).toISOString()};
     this.db.prepare("INSERT INTO tickets(id,kind,assignment_id,sender_kind,sender_user_id,receiver_kind,receiver_user_id,submission_id,status,bytes,created_at,expires_at) VALUES(?,?,?,?,?,?,?,?,'dang_chay',?,?,?)")
       .run(ticket.ticketId,kind,id,sender?'user':'vps',sender,receiver?'user':'vps',receiver,submission,total,now(),ticket.expiresAt);
-    const op:Operation={ticket,sender,receiver,submission,peer,sent:false};
+    let wake!:()=>void;
+    const ready=new Promise<void>(resolve=>{wake=resolve;});
+    const op:Operation={ticket,sender,receiver,submission,peer,sent:false,senderReady:false,ready,wake};
     this.live.set(ticket.ticketId,op);if(peer){peer.busy++;peer.lastUsed=Date.now();}
     return op;
   }
@@ -120,8 +140,12 @@ export class Distribution implements TicketIssuer {
     try{
       const path=receive?await this.store.create(id,ticketId):this.store.path(id,ref!);
       if(!this.live.has(ticketId))return;
+      // The client sender reports POST /tickets/:id/sender-ready once croc holds the relay room.
+      if(receive)await op.ready;
+      if(!this.live.has(ticketId))return;
       const options={relay:{...this.config.relay,address:process.env.WORKER_RELAY_ADDRESS||this.config.relay.address},code:crocCode,timeoutMs:Date.parse(expiresAt)-Date.now()};
       op.transfer=receive?this.engine.receive({...options,outDir:path,maxBytes:totalBytes}):this.engine.send({...options,payloadDir:path});
+      if(!receive)op.transfer.onReady(()=>this.markSenderReady(op));
       const result=await op.transfer.done;
       if(!this.live.has(ticketId))return;
       if(!result.ok){this.fail(op,result.error.code==='TIMEOUT'?'timeout':result.error.code==='SIZE_LIMIT_EXCEEDED'?'size_exceeded':'peer_disconnected');return;}
@@ -244,5 +268,6 @@ export class Distribution implements TicketIssuer {
     registerEndpoint(app,endpoints.leaveFetchQueue,async({auth,params})=>{await withAssignmentLock(this.db,params.id,async()=>{this.queue.delete(params.id+'/'+auth.userId);});},deps);
     registerEndpoint(app,endpoints.getTicket,async({auth,params})=>this.info(this.authorized(params.id,auth.userId),auth.userId),deps);
     registerEndpoint(app,endpoints.ticketResult,({auth,params,body})=>this.report(params.id,auth.userId,body),deps);
+    registerEndpoint(app,endpoints.ticketSenderReady,async({auth,params})=>this.senderReady(params.id,auth.userId),deps);
   };
 }

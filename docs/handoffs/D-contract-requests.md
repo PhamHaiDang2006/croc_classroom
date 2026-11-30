@@ -170,3 +170,28 @@ worker D đã được triển khai hoặc tích hợp thật. Xem các mục c�
   phiên, D quản lý relay/worker. Mọi thay đổi hợp đồng cần review trước khi merge.
 - Test: xoay mật khẩu khi truyền và khi client offline; client cũ thất bại rõ ràng,
   client có quyền lấy được cấu hình mới; truyền thật chậm không bị nhầm là treo.
+
+## D-CR-ready — Bên gửi vào relay trước bên nhận (2026-11-30)
+
+- **Bằng chứng:** croc 10.7.0 qua relay thật: bên gửi vào trước thì thành công; bên nhận vào
+  trước thì cả hai bên thoát với "could not secure channel" / "problem with decoding". Worker cũ
+  chạy `receive` ngay khi cấp vé nên mọi lượt GV tải đề và SV nộp bài đều hỏng sau khoảng 2 giây.
+  croc băm toàn bộ file trước khi vào relay (1 GB: 2 s khi có cache, lâu hơn trên đĩa chậm), nên
+  chờ một khoảng cố định không đủ tin cậy.
+- **Thay đổi:**
+  - croc-engine: `Transfer.onReady(listener)`; lượt `send` chạy croc với `--debug` và báo sẵn sàng
+    khi croc in `connection established` (sau khi relay xác nhận phòng). Engine giả báo ngay.
+  - REST: `POST /tickets/:id/sender-ready` (chỉ bên gửi là người dùng, vé đang chạy; khác bên gửi
+    hoặc vé đã kết thúc → `TICKET_STATE_INVALID`, không tham gia vé → `NOT_FOUND`).
+  - `TicketInfo.senderReady: boolean`.
+  - Server: worker nhận (`gv_tai_len`, `nop_bai`) chờ báo sẵn sàng; worker gửi (`phat_de` từ VPS,
+    `gv_thu_bai`) tự đặt `senderReady` theo `onReady` của engine.
+  - Desktop: bên gửi (kể cả seeder) gọi `sender-ready` khi engine báo; bên nhận hỏi
+    `GET /tickets/:id` mỗi 300 ms đến khi `senderReady`, dừng nếu vé kết thúc hoặc hết hạn.
+- **Bị ảnh hưởng:** B (engine, desktop main), D (worker, vé), C (shared).
+- **Tương thích:** trường và endpoint mới; client cũ không báo sẵn sàng nên lượt tải lên/nộp bài
+  hết hạn thay vì hỏng ngay — vốn đã không chạy được với croc 10.7.0. Cần cập nhật app cùng server.
+- **Kiểm chứng:** `packages/croc-engine/test/relay.test.ts` (relay croc thật cục bộ, gồm trường hợp
+  bên nhận vào trước hỏng), `apps/server/test/distribution-ready.test.ts`,
+  `apps/desktop/test/transfers.test.ts`, và chạy đầu–cuối qua VPS.
+- **Trạng thái review:** chờ B và D.

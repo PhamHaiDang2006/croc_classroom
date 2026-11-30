@@ -68,6 +68,14 @@ export interface Transfer {
   readonly done: Promise<TransferResult>;
   /** Đăng ký nhận tiến trình; trả về hàm huỷ đăng ký. */
   onProgress(listener: (progress: TransferProgress) => void): () => void;
+  /**
+   * Chỉ lượt `send`: gọi một lần khi croc đã vào phòng trên relay (sau khi băm xong file). Đăng ký
+   * sau mốc đó thì được gọi ngay. Lượt `receive` không bao giờ gọi.
+   *
+   * croc 10.7.0 hỏng bắt tay ("could not secure channel") cả hai bên nếu bên nhận vào phòng
+   * trước, nên bên nhận chỉ được chạy `receive` sau mốc này của bên gửi.
+   */
+  onReady(listener: () => void): () => void;
   /** Huỷ lượt truyền. Gọi nhiều lần hoặc sau khi xong không có tác dụng. */
   cancel(): void;
 }

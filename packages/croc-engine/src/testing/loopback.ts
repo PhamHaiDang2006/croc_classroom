@@ -92,6 +92,16 @@ export function createLoopbackEngine(): LoopbackEngine {
         listeners.add(listener);
         return () => listeners.delete(listener);
       },
+      // Bên gửi coi như đã vào phòng ngay khi bắt đầu; bên nhận không bao giờ báo.
+      onReady(listener) {
+        let active = side === 'send';
+        queueMicrotask(() => {
+          if (active && !settled) listener();
+        });
+        return () => {
+          active = false;
+        };
+      },
       cancel() {
         fail({ code: 'CANCELLED', message: 'Đã huỷ' });
       },
