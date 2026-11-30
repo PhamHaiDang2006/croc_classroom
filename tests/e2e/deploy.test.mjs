@@ -20,6 +20,7 @@ function config(overrides = {}) {
     RELAY_PORT_5: '19013',
     CADDY_PROXY_IP: '172.30.240.2',
     CADDY_PROXY_SUBNET: '172.30.240.0/24',
+    CADDY_PROXY_IP_RANGE: '172.30.240.128/25',
     LIMIT_MAX_ASSIGNMENT_BYTES: '123456',
     LIMIT_VPS_TRANSFER_SLOTS: '3',
     ...overrides,
@@ -43,6 +44,7 @@ test('Compose uses server config names, health endpoint and one trusted proxy ad
   assert.equal(server.environment.TRUST_PROXY, '172.30.240.2');
   assert.equal(resolved.services.caddy.networks.proxy.ipv4_address, server.environment.TRUST_PROXY);
   assert.equal(resolved.networks.proxy.ipam.config[0].subnet, '172.30.240.0/24');
+  assert.equal(resolved.networks.proxy.ipam.config[0].ip_range, '172.30.240.128/25');
   assert.match(server.healthcheck.test.join(' '), /127\.0\.0\.1:3000\/health['"]/);
 });
 

@@ -422,6 +422,16 @@ export const endpoints = {
     response: TicketInfoSchema,
     errors: ['NOT_FOUND', 'TICKET_STATE_INVALID'],
   }),
+  ticketSenderReady: defineEndpoint({
+    method: 'POST',
+    path: '/tickets/:id/sender-ready',
+    auth: 'any',
+    summary:
+      'Bên gửi (người dùng) báo croc đã vào phòng trên relay. Bên nhận (VPS worker hoặc client đang chờ `senderReady`) chỉ bắt đầu sau mốc này. Gọi lặp trả trạng thái hiện tại.',
+    params: IdParams,
+    response: TicketInfoSchema,
+    errors: ['NOT_FOUND', 'TICKET_STATE_INVALID'],
+  }),
   getTicket: defineEndpoint({
     method: 'GET',
     path: '/tickets/:id',

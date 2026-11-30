@@ -87,6 +87,7 @@ export class LocalFiles {
       return {
         selectionId,
         label: basename(paths[0]!),
+        files: manifest.files.map(({ path, size }) => ({ path, size })),
         fileCount: manifest.files.length,
         totalSize: manifestTotalSize(manifest),
       };

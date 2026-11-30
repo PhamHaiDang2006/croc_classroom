@@ -1,4 +1,4 @@
-import { app, dialog, safeStorage, shell } from 'electron';
+import { app, dialog, Notification, safeStorage, shell } from 'electron';
 import { createHash } from 'node:crypto';
 import { mkdir, mkdtemp, lstat, readFile, readdir, rm } from 'node:fs/promises';
 import { basename, join } from 'node:path';
@@ -17,10 +17,12 @@ import { createCrocEngine } from '@croc-classroom/croc-engine';
 import { ClientError, RestClient, serverOrigin } from './rest.js';
 import { copyVerified, exists, LocalFiles, writeAtomic } from './files.js';
 import { Jobs } from './jobs.js';
+import { DeadlineReminders } from './deadline-reminders.js';
 import { Connection, subnets, type Emit } from './socket.js';
 
 type Handlers = { [K in IpcChannel]: (input: IpcInput<K>) => Promise<IpcOutput<K>> };
 interface Account {
+  reminders?: DeadlineReminders;
   user: User;
   api: RestClient;
   files: LocalFiles;
@@ -103,7 +105,20 @@ export class Desktop {
       subnets,
     );
     const ws: Connection = new Connection(jobs, this.emit, expire, user.role === 'lecturer');
-    this.account = { api, user: UserSchema.parse(user), files, jobs, ws, abort };
+    const reminders = user.role === 'student' ? new DeadlineReminders(
+      join(root, 'deadline-reminders.json'),
+      async () => (await api.call('myAssignments')).assignments,
+      due => {
+        const first = due[0]!;
+        const deadline = new Intl.DateTimeFormat('vi-VN', { dateStyle: 'short', timeStyle: 'short' }).format(new Date(first.deadlineAt!));
+        new Notification({
+          title: due.length === 1 ? 'Bài tập sắp đến hạn' : `${due.length} bài tập sắp đến hạn`,
+          body: `${first.title} · Hạn ${deadline}${due.length > 1 ? '. Xem các bài còn lại trong mục Cần chú ý.' : ''}`,
+        }).show();
+      },
+    ) : undefined;
+    this.account = { api, user: UserSchema.parse(user), files, jobs, ws, abort, reminders };
+    await reminders?.restore();
     this.settings = { ...this.settings, serverUrl: api.origin };
     await writeAtomic(this.prefs, JSON.stringify(this.settings));
     ws.connect();
@@ -115,6 +130,7 @@ export class Desktop {
     if (account) {
       account.ws.stop();
       account.abort.abort();
+      await account.reminders?.stop();
       await account.jobs.stop();
       await rm(account.files.temp, { recursive: true, force: true });
     }
@@ -146,6 +162,9 @@ export class Desktop {
   isSharing() {
     return !!this.account && this.settings.seedingEnabled && this.account.files.holdings.size > 0;
   }
+  private visibleSettings(): AppSettings {
+    return { ...this.settings, deadlineReminders: this.account?.reminders?.enabled ?? false };
+  }
   handlers: Handlers = {
     'session.get': async () => this.state(),
     'session.login': async (p) =>
@@ -161,9 +180,18 @@ export class Desktop {
       }
       return this.state();
     },
-    'settings.get': async () => this.settings,
+    'settings.get': async () => this.visibleSettings(),
     'settings.update': async (p) => {
-      this.settings = AppSettingsSchema.parse({ ...this.settings, ...p });
+      const { deadlineReminders, ...device } = p;
+      if (deadlineReminders !== undefined) {
+        const reminders = this.current.reminders;
+        if (!reminders) throw new ClientError('FORBIDDEN', 'Tính năng này dành cho sinh viên.');
+        if (deadlineReminders && !Notification.isSupported())
+          throw new ClientError('INVALID_INPUT', 'Thiết bị này chưa hỗ trợ thông báo desktop.');
+        await reminders.setEnabled(deadlineReminders);
+        if (Object.keys(device).length === 0) return this.visibleSettings();
+      }
+      this.settings = AppSettingsSchema.parse({ ...this.settings, ...device });
       await writeAtomic(this.prefs, JSON.stringify(this.settings));
       const a = this.account;
       if (a)
@@ -173,14 +201,14 @@ export class Desktop {
         }
       if (!this.settings.seedingEnabled && a)
         for (const { job } of a.jobs.running.values()) if (job.kind === 'seed') a.jobs.cancel(job.id);
-      return this.settings;
+      return this.visibleSettings();
     },
     'settings.chooseDirectory': async ({ field }) => {
       const pick = await dialog.showOpenDialog({ properties: ['openDirectory', 'createDirectory'] });
       if (pick.canceled) return null;
       this.settings = { ...this.settings, [field]: pick.filePaths[0]! };
       await writeAtomic(this.prefs, JSON.stringify(this.settings));
-      return this.settings;
+      return this.visibleSettings();
     },
     'dialog.pickPayload': async ({ mode }) => {
       const a = this.current;

@@ -14,6 +14,7 @@ it('stages only selected files and keeps an edited work copy separate from verif
     await writeFile(join(root, 'đề.txt'), 'original');
     await writeFile(join(root, 'private.txt'), 'unselected');
     const picked = await files.select([join(root, 'đề.txt')], false);
+    expect(picked.files).toEqual([{ path: 'đề.txt', size: 8 }]);
     const { dir, manifest } = files.selected(picked.selectionId);
     expect(manifest.files.map((x) => x.path)).toEqual(['đề.txt']);
     const id = randomUUID();

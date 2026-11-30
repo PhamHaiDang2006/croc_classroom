@@ -4,8 +4,15 @@ import { join, resolve } from 'node:path';
 import { cp, copyFile, mkdtemp, writeFile, rm } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
+// Usage: node scripts/package.mjs [arch] [platform]
+// Platform defaults to the host. Windows (NSIS, unsigned) and Linux targets can
+// be built from Linux; macOS DMG still needs a Mac.
 const arch = process.argv[2] || process.arch;
-const platform = process.platform;
+const platform = process.argv[3] || process.platform;
+if (!['win32', 'darwin', 'linux'].includes(platform))
+  throw new Error(`Unsupported platform "${platform}" (use win32, darwin or linux)`);
+if (platform === 'darwin' && process.platform !== 'darwin')
+  throw new Error('macOS DMG must be built on macOS');
 execFileSync(
   process.execPath,
   ['../../packages/croc-engine/scripts/download.mjs', platform + '-' + arch],

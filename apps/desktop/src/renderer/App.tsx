@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
+import { attentionItems, StudentAttention } from './StudentAttention.js';
 import type {
   AppSettings,
   CrocApi,
@@ -46,6 +47,17 @@ async function unwrap<T>(promise: Promise<IpcResult<T>>): Promise<T> {
   const result = await promise;
   if (!result.ok) throw new Error(result.error.message);
   return result.data;
+}
+
+const iconPaths = {
+  assignments: "M3 4h6a4 4 0 0 1 3 1.5A4 4 0 0 1 15 4h6v15h-6a4 4 0 0 0-3 1.5A4 4 0 0 0 9 19H3z M12 6v14",
+  students: "M16 21v-2a4 4 0 0 0-4-4H7a4 4 0 0 0-4 4v2 M13 7a3.5 3.5 0 1 1-7 0 3.5 3.5 0 0 1 7 0 M16 4a3.5 3.5 0 0 1 0 7 M21 21v-2a4 4 0 0 0-3-3.9",
+  settings: "M3 7h4m6 0h8 M3 17h10m6 0h2 M13 7a3 3 0 1 1-6 0 3 3 0 0 1 6 0 M19 17a3 3 0 1 1-6 0 3 3 0 0 1 6 0",
+  copy: "M8 8h12v13H8z M16 5V3H4v13h1",
+};
+
+function Icon({ name }: { name: keyof typeof iconPaths }) {
+  return <svg className="ui-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={iconPaths[name]} /></svg>;
 }
 
 function Mark() {
@@ -206,25 +218,17 @@ function Login({
   }
   return (
     <main className="login-layout">
-      <section>
+      <section className="folder-cover">
         <a className="brand" href="./">
           <Mark />
           croc<span>classroom</span>
         </a>
-        <h1>
-          Bài tập đến lớp.
-          <br />
-          Bài làm về đúng chỗ.
-        </h1>
-        <p>Một mã giao bài cho cả lớp. Một nơi để theo dõi từng bài nộp.</p>
-        <div className="login-note">
-          <span>01 / Giao bài</span>
-          <span>02 / Nhận đề</span>
-          <span>03 / Nộp & thu bài</span>
-        </div>
+        <div className="cover-imprint" aria-hidden="true"><Mark /></div>
+        <h1>Sổ giao bài</h1>
+        <p>Giảng viên phát đề bằng mã bài. Sinh viên nhận tệp và giữ biên nhận sau mỗi lần nộp.</p>
       </section>
       <section className="login-card">
-        <h2>{activate ? "Kích hoạt tài khoản" : "Vào lớp học của bạn"}</h2>
+        <h2>{activate ? "Kích hoạt tài khoản" : "Đăng nhập lớp học"}</h2>
         <div className="tabs">
           <button
             aria-pressed={role === "lecturer"}
@@ -246,12 +250,14 @@ function Login({
           <label>
             Địa chỉ máy chủ
             <input
+              aria-describedby="server-help"
               name="server"
               type="url"
               required
               defaultValue={demo ? "https://croc-classroom.example.test" : ""}
               placeholder="https://lop-hoc.example.com"
             />
+            <small id="server-help">{demo ? "Bản xem thử đã điền sẵn địa chỉ mẫu." : "Nhập địa chỉ máy chủ lớp do người quản trị cung cấp."}</small>
           </label>
           <label>
             {role === "lecturer" ? "Tên đăng nhập" : "Mã số sinh viên"}
@@ -316,7 +322,7 @@ function Workspace({
   demo: boolean;
 }) {
   const lecturer = session.user!.role === "lecturer";
-  const [page, setPage] = useState<"assignments" | "students" | "settings">(
+  const [page, setPage] = useState<"assignments" | "attention" | "students" | "settings">(
     "assignments",
   );
   const [assignments, setAssignments] = useState<LecturerAssignment[]>([]);
@@ -341,15 +347,21 @@ function Workspace({
     "create" | "delete" | "import" | "deadline" | "cache" | null
   >(null);
   const [selection, setSelection] = useState<PayloadSelection | null>(null);
+  const [review, setReview] = useState<{ id: string; payload: PayloadSelection; previous: number } | null>(null);
+  const submitting = useRef(false);
   const [search, setSearch] = useState("");
   const generation = useRef(0);
+  const listGeneration = useRef(0);
 
   const refresh = useCallback(async () => {
-    if (lecturer) setAssignments(await unwrap(api.invoke("assignments.list")));
-    else
-      setStudentAssignments(
-        await unwrap(api.invoke("student.listAssignments")),
-      );
+    const generation = ++listGeneration.current;
+    if (lecturer) {
+      const items = await unwrap(api.invoke("assignments.list"));
+      if (generation === listGeneration.current) setAssignments(items);
+    } else {
+      const items = await unwrap(api.invoke("student.listAssignments"));
+      if (generation === listGeneration.current) setStudentAssignments(items);
+    }
   }, [api, lecturer]);
   useEffect(() => {
     refresh()
@@ -368,6 +380,13 @@ function Workspace({
     ];
     return () => stops.forEach((stop) => stop());
   }, [api, refresh]);
+  useEffect(() => {
+    if (page !== 'attention') return;
+    const reload = () => { void refresh().catch((e: Error) => setError(e.message)); };
+    const timer = setInterval(reload, 60_000);
+    window.addEventListener('focus', reload);
+    return () => { clearInterval(timer); window.removeEventListener('focus', reload); };
+  }, [page, refresh]);
   useEffect(() => {
     const list = lecturer ? assignments : studentAssignments;
     if (!list.some((a) => a.id === selected)) setSelected(list[0]?.id ?? "");
@@ -424,6 +443,7 @@ function Workspace({
     setPage(next);
     setSearch("");
     await run(async () => {
+      if (next === "attention") await refresh();
       if (next === "students")
         setStudents(await unwrap(api.invoke("students.list")));
       if (next === "settings")
@@ -439,14 +459,58 @@ function Workspace({
     a.title.toLocaleLowerCase("vi").includes(search.toLocaleLowerCase("vi")),
   );
   const currentStudent = studentAssignments.find((a) => a.id === selected);
+  const attention = lecturer ? [] : attentionItems(studentAssignments, Object.values(transfers));
+  const reviewed = review && studentAssignments.find(a => a.id === review.id);
+  function openAssignment(id: string) {
+    setSelected(id);
+    setPage('assignments');
+    setSearch('');
+  }
+  async function retryAttention({ assignment, failure }: (typeof attention)[number]) {
+    if (!failure) return;
+    const previousSelection = assignment.id === selected ? selection : null;
+    openAssignment(assignment.id);
+    await run(async () => {
+      if (failure.kind === 'fetch') {
+        const job = await unwrap(api.invoke('student.fetch', { assignmentId: assignment.id }));
+        track(job.operationId, assignment.id, 'fetch', assignment.totalSize);
+      } else if (previousSelection) {
+        setReview({ id: assignment.id, payload: previousSelection, previous: assignment.latestReceipt?.version ?? 0 });
+      } else {
+        // The assignment page offers both pickers; a folder-only dialog here grabbed whole folders.
+        setMessage('Chọn file hoặc thư mục bài làm để nộp lại.');
+      }
+    });
+  }
+  async function confirmSubmission() {
+    if (!review || !reviewed || submitting.current) return;
+    submitting.current = true;
+    try {
+      await run(async () => {
+        const live = await unwrap(api.invoke('student.getAssignment', { assignmentId: review.id }));
+        const previous = live.latestReceipt?.version ?? 0;
+        if (previous !== review.previous) {
+          setReview({ ...review, previous });
+          setError('Phiên bản trên máy chủ đã thay đổi. Hãy kiểm tra lại trước khi gửi.');
+          return;
+        }
+        const result = await unwrap(api.invoke('student.submit', {
+          assignmentId: review.id, selectionId: review.payload.selectionId,
+        }));
+        track(result.operationId, review.id, 'submit', review.payload.totalSize);
+        setReview(null);
+      });
+    } finally { submitting.current = false; }
+  }
   const published =
     detail && "status" in detail && detail.status === "da_phat_hanh";
-  const pick = () =>
-    run(async () =>
-      setSelection(
-        await unwrap(api.invoke("dialog.pickPayload", { mode: "directory" })),
-      ),
-    );
+  // A folder picker returns the folder it is showing when the user clicks a file, so
+  // single files need their own picker.
+  const pick = (mode: "files" | "directory") =>
+    run(async () => {
+      const picked = await unwrap(api.invoke("dialog.pickPayload", { mode }));
+      if (picked) setSelection(picked);
+    });
   function track(operationId: string, assignmentId: string, kind: TransferEvent['kind'], bytesTotal: number) {
     setTransfers((old) => old[operationId] ? old : { ...old, [operationId]: {
       operationId, assignmentId, kind, bytesTotal, bytesDone: 0, phase: 'preparing', at: new Date().toISOString(),
@@ -474,40 +538,39 @@ function Workspace({
   }
   return (
     <div className="app-shell">
-      <aside className="sidebar">
+      <header className="masthead">
         <a className="brand" href="./">
           <Mark />
           croc<span>classroom</span>
         </a>
-        <p className="workspace-label">
-          Không gian {lecturer ? "giảng viên" : "sinh viên"}
-        </p>
         <nav className="side-nav" aria-label="Điều hướng chính">
           <button
             aria-current={page === "assignments" ? "page" : undefined}
             onClick={() => void navigate("assignments")}
           >
-            <span aria-hidden="true">▤</span>Bài tập
+            <Icon name="assignments" />Bài tập
             <span className="nav-count">{list.length}</span>
           </button>
+          {!lecturer && <button aria-current={page === 'attention' ? 'page' : undefined}
+            onClick={() => void navigate('attention')}>Cần chú ý <span className="nav-count">{attention.length}</span></button>}
           {lecturer && (
             <button
               aria-current={page === "students" ? "page" : undefined}
               onClick={() => void navigate("students")}
             >
-              <span aria-hidden="true">≡</span>Sinh viên
+              <Icon name="students" />Sinh viên
             </button>
           )}
           <button
             aria-current={page === "settings" ? "page" : undefined}
             onClick={() => void navigate("settings")}
           >
-            <span aria-hidden="true">⊙</span>Cài đặt
+            <Icon name="settings" />Cài đặt
           </button>
         </nav>
-        <div className="sidebar-bottom">
+        <div className="account-bar">
           <div className="connection">
-            <span className="connection-dot" />
+            <span className="connection-dot" data-state={demo ? "demo" : connection} />
             {demo
               ? "Không gian xem thử"
               : connection === "online"
@@ -536,45 +599,21 @@ function Workspace({
             Đăng xuất
           </button>
         </div>
-      </aside>
+      </header>
       <main className="main">
-        <header className="topbar">
-          <span>
-            Lớp học /{" "}
-            {page === "assignments"
-              ? "Bài tập"
-              : page === "students"
-                ? "Sinh viên"
-                : "Cài đặt"}
-          </span>
-          <span>
-            {new Intl.DateTimeFormat("vi-VN", { dateStyle: "long" }).format(
-              new Date(),
-            )}
-          </span>
-          <button className="mobile-logout text-button" onClick={() => void run(async () => { await unwrap(api.invoke('session.logout')); })}>Đăng xuất</button>
-        </header>
         <div className="page-body">
           <header className="page-heading">
             <div>
               <h1>
                 {page === "assignments"
                   ? lecturer
-                    ? "Giao bài. Giữ nhịp lớp học."
-                    : "Bài tập, từng bước một."
-                  : page === "students"
+                    ? "Sổ giao bài"
+                    : "Sổ bài tập"
+                  : page === "attention" ? "Cần chú ý" : page === "students"
                     ? "Sinh viên trong lớp"
-                    : "Theo cách bạn làm việc"}
+                    : "Cài đặt ứng dụng"}
               </h1>
-              <p>
-                {page === "assignments"
-                  ? lecturer
-                    ? "Đề bài, mã chia sẻ và bài nộp — trong cùng một không gian."
-                    : "Nhập mã từ giảng viên, nhận đề và nộp bài tại đây."
-                  : page === "students"
-                    ? "Quản lý tài khoản và mã kích hoạt sinh viên."
-                    : "Thư mục lưu bài và cách bạn chia sẻ lại đề."}
-              </p>
+
             </div>
             {page === "assignments" && lecturer && (
               <button
@@ -593,7 +632,7 @@ function Workspace({
               </button>
             )}
           </header>
-          {error && (
+          {error && !review && (
             <div className="notice error" role="alert">
               {error}
               <button
@@ -609,6 +648,8 @@ function Workspace({
               {message}
             </div>
           )}
+          {page === "attention" && !lecturer && <StudentAttention items={attention} busy={busy} loading={loading}
+            failed={!!error} open={openAssignment} retry={item => void retryAttention(item)} formatDate={date} />}
           {page === "assignments" && (
             <>
               {!lecturer && (
@@ -674,15 +715,14 @@ function Workspace({
                       </p>
                     </div>
                   ) : (
-                    filtered.map((a, i) => (
+                    filtered.map((a) => (
                       <button
                         className={`assignment-item ${a.id === selected ? "selected" : ""}`}
                         key={a.id}
                         onClick={() => setSelected(a.id)}
                         aria-pressed={a.id === selected}
                       >
-                        <div className="assignment-number">
-                          {String(i + 1).padStart(2, "0")}
+                        <div className="assignment-state">
                           <span>
                             {"status" in a
                               ? a.status === "da_phat_hanh"
@@ -703,37 +743,31 @@ function Workspace({
                               ? `Hạn ${new Date(a.deadlineAt).toLocaleDateString("vi-VN")}`
                               : "Chưa đặt hạn"}
                           </span>
-                          <span aria-hidden="true">↗</span>
                         </div>
                       </button>
                     ))
                   )}
-                  <p className="list-note">
-                    {demo
-                      ? "Danh sách này sử dụng dữ liệu mẫu."
-                      : "Bài tập được đồng bộ từ máy chủ lớp học."}
-                  </p>
                 </section>
                 <section className="detail" aria-label="Chi tiết bài tập">
                   {!detail ? (
                     <div className="empty detail-empty">
-                      <span className="paper-mark" aria-hidden="true">
-                        01
-                      </span>
                       <h2>
                         {selected
                           ? "Đang mở bài tập…"
-                          : "Một mã. Cả lớp cùng nhận."}
+                          : "Chọn bài tập"}
                       </h2>
                       <p>
                         {selected
                           ? "Đang lấy thông tin từ lớp học."
-                          : "Chọn một bài tập để xem đề, theo dõi tiến độ và quản lý bài nộp."}
+                          : lecturer
+                            ? "Mở bài trong danh sách để xem mã giao đề và bài nộp của lớp."
+                            : "Mở bài trong danh sách để nhận đề, nộp bài hoặc xem biên nhận."}
                       </p>
                     </div>
                   ) : (
                     <>
                       <div className="detail-title">
+                        <div className="folio-mark" aria-hidden="true"><Mark /></div>
                         <span>
                           Bài tập /{" "}
                           {lecturer
@@ -780,7 +814,7 @@ function Workspace({
                                 })
                               }
                             >
-                              Sao chép mã <span aria-hidden="true">↗</span>
+                              <Icon name="copy" /> Sao chép mã
                             </button>
                           )}
                           {!published && (
@@ -803,12 +837,12 @@ function Workspace({
                           )}
                         </section>
                       ) : (
-                        <section className="student-action">
+                        <section className="student-action" data-ready={currentStudent?.local.hasWorkCopy}>
                           <div>
                             <h3>
                               {currentStudent?.local.hasWorkCopy
-                                ? "Đề bài đã ở trên máy bạn."
-                                : "Sẵn sàng nhận đề bài."}
+                                ? "Đã nhận đề"
+                                : "Đề bài đã sẵn sàng"}
                             </h3>
                             <p>
                               {currentStudent?.local.hasWorkCopy
@@ -837,7 +871,7 @@ function Workspace({
                             {currentStudent?.local.hasWorkCopy
                               ? "Mở thư mục bài"
                               : "Nhận đề bài"}{" "}
-                            <span aria-hidden="true">↓</span>
+
                           </button>
                         </section>
                       )}
@@ -948,7 +982,7 @@ function Workspace({
                                 })
                               }
                             >
-                              Thu bài về máy ↓
+                              Thu bài về máy
                             </button>
                           </div>
                           {demo && (
@@ -1010,36 +1044,34 @@ function Workspace({
                         <section className="submit-section">
                           <h3>Nộp bài làm</h3>
                           <p>
-                            Chọn đúng thư mục bài làm. Bản mới chỉ thay bản cũ
-                            sau khi được xác minh.
+                            {selection
+                              ? `Đã chọn: ${selection.label} · ${selection.fileCount} file · ${size(selection.totalSize)}.`
+                              : "Chọn file hoặc thư mục bài làm."}{" "}
+                            Bản mới chỉ thay bản cũ sau khi được xác minh.
                           </p>
                           <div className="actions">
                             <button
                               disabled={busy || transferring}
-                              onClick={() => void pick()}
+                              onClick={() => void pick("files")}
                             >
-                              {selection
-                                ? selection.label
-                                : "Chọn thư mục bài làm"}
+                              Chọn file
+                            </button>
+                            <button
+                              disabled={busy || transferring}
+                              onClick={() => void pick("directory")}
+                            >
+                              Chọn thư mục
                             </button>
                             <button
                               className={currentStudent?.local.hasWorkCopy ? 'primary' : ''}
                               disabled={!selection || busy || transferring}
-                              onClick={() =>
-                                void run(async () => {
-                                  if (selection) {
-                                    const result = await unwrap(
-                                      api.invoke("student.submit", {
-                                        assignmentId: selected,
-                                        selectionId: selection.selectionId,
-                                      }),
-                                    );
-                                    track(result.operationId, selected, 'submit', selection.totalSize);
-                                  }
-                                })
-                              }
+                              onClick={() => {
+                                if (!selection || !currentStudent) return;
+                                setError('');
+                                setReview({ id: selected, payload: selection, previous: currentStudent.latestReceipt?.version ?? 0 });
+                              }}
                             >
-                              Gửi bài nộp ↗
+                              Kiểm tra bài nộp
                             </button>
                           </div>
                           {receipt && (
@@ -1047,7 +1079,7 @@ function Workspace({
                               <h3>
                                 {demo ? "Biên nhận mẫu" : "Đã nhận bài nộp"}
                               </h3>
-                              <p>
+                              <p className="receipt-version">
                                 Phiên bản {receipt.version} ·{" "}
                                 {date(receipt.receivedAt)}
                               </p>
@@ -1068,7 +1100,7 @@ function Workspace({
             </>
           )}
           {page === "students" && (
-            <section className="surface">
+            <section className="surface roster" aria-label="Danh sách sinh viên">
               <div className="table-scroll">
                 <table>
                   <thead>
@@ -1140,7 +1172,32 @@ function Workspace({
           )}
           {page === "settings" && settings && (
             <section className="surface settings">
-              <h2>Lưu bài ở đâu?</h2>
+              {!lecturer && <div className="setting-row">
+                <div>
+                  <h3>Nhắc hạn nộp</h3>
+                  <p>{demo ? 'Bản xem thử chỉ mô phỏng tuỳ chọn này.' : 'Khi ứng dụng đang chạy, nhận một thông báo trong 24 giờ trước hạn cho mỗi bài chưa có biên nhận.'}</p>
+                </div>
+                <label className="checkbox">
+                  <input type="checkbox" disabled={busy}
+                    checked={settings.deadlineReminders ?? false}
+                    onChange={e => {
+                      // Show the new state at once; restore the saved one if main rejects it.
+                      const deadlineReminders = e.target.checked;
+                      const previous = settings;
+                      setSettings({ ...settings, deadlineReminders });
+                      void run(async () => {
+                        try {
+                          setSettings(await unwrap(api.invoke('settings.update', { deadlineReminders })));
+                        } catch (error) {
+                          setSettings(previous);
+                          throw error;
+                        }
+                      });
+                    }} />
+                  Nhắc trên máy này
+                </label>
+              </div>}
+              <h2>Thư mục lưu bài</h2>
               {(["workDir", "collectDir"] as const).map((field) => (
                 <div className="setting-row" key={field}>
                   <div>
@@ -1217,16 +1274,24 @@ function Workspace({
               <div className="setting-row"><div><h3>Cache chia sẻ</h3><p>Xoá bản đề dùng để chia sẻ lại. Bản làm bài của bạn được giữ nguyên.</p></div><button disabled={busy || demo} title={demo ? 'Mock chưa mô phỏng xoá cache' : undefined} onClick={() => setModal('cache')}>Xoá cache</button></div>
             </section>
           )}
-          <footer className="page-footer">
-            <span>Croc Classroom</span>
-            <span>
-              {demo
-                ? "Dữ liệu mẫu chỉ dùng để kiểm tra giao diện."
-                : "Giao đề và nhận bài qua croc."}
-            </span>
-          </footer>
+
         </div>
       </main>
+      {review && <Modal title="Kiểm tra bài nộp" close={() => { if (!busy) { setReview(null); setError(''); } }}>
+        {reviewed ? <>
+          <h3>{reviewed.title}</h3>
+          <p>{review.previous ? `Máy chủ đang giữ phiên bản ${review.previous}. Bản mới sẽ thay bản này sau khi được xác nhận.` : 'Đây là lần nộp đầu tiên cho bài tập này.'}</p>
+          <p><strong>{review.payload.label}</strong> · {review.payload.fileCount} tệp · {size(review.payload.totalSize)}</p>
+          {review.payload.files ? <ul className="review-files" aria-label="Tệp sẽ gửi">
+            {review.payload.files.map(file => <li key={file.path}><span>{file.path}</span><small>{size(file.size)}</small></li>)}
+          </ul> : <p>Bản desktop này chỉ cung cấp tên thư mục và tổng số tệp.</p>}
+          {error && <p className="error" role="alert">{error}</p>}
+          <div className="actions">
+            <button disabled={busy} onClick={() => { setReview(null); setError(''); }}>Quay lại</button>
+            <button className="primary" disabled={busy || transferring} onClick={() => void confirmSubmission()}>Xác nhận gửi bài</button>
+          </div>
+        </> : <p role="alert">Bài tập này không còn trong danh sách.</p>}
+      </Modal>}
       {modal && (
         <Modal
           title={
@@ -1272,12 +1337,19 @@ function Workspace({
                 <p>
                   {selection
                     ? `${selection.label} · ${selection.fileCount} file · ${size(selection.totalSize)}`
-                    : "Chọn thư mục chứa bộ đề cần giao."}
+                    : "Chọn file đề, hoặc cả thư mục chứa bộ đề cần giao."}
                 </p>
                 <button
                   type="button"
                   disabled={busy}
-                  onClick={() => void pick()}
+                  onClick={() => void pick("files")}
+                >
+                  Chọn file đề
+                </button>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => void pick("directory")}
                 >
                   Chọn thư mục đề
                 </button>

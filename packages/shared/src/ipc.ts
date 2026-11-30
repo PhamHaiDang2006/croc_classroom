@@ -52,6 +52,8 @@ export const AppSettingsSchema = z.object({
   seedingEnabled: z.boolean(),
   /** Số lượt chia sẻ cùng lúc, mặc định 1. */
   seedingConcurrency: z.int().min(1).max(4),
+  /** Preference for the signed-in student on this device. Absent on older desktops. */
+  deadlineReminders: z.boolean().optional(),
 });
 export type AppSettings = z.infer<typeof AppSettingsSchema>;
 
@@ -63,6 +65,8 @@ export interface SessionState {
 
 export interface PayloadSelection {
   selectionId: string;
+  /** Relative names from the immutable selection, never local filesystem paths. */
+  files?: { path: string; size: number }[];
   /** Tên file hoặc thư mục người dùng chọn, để hiển thị. */
   label: string;
   fileCount: number;
@@ -97,6 +101,7 @@ export const ipcInputSchemas = {
 
   'settings.get': NoInput,
   'settings.update': z.object({
+    deadlineReminders: z.boolean().optional(),
     seedingEnabled: z.boolean().optional(),
     seedingConcurrency: z.int().min(1).max(4).optional(),
   }),

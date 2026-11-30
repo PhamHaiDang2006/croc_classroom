@@ -154,6 +154,17 @@ thay đổi các yêu cầu đã chốt ở đó.
 - Chưa thay chính sách báo sai hash, mật khẩu relay hoặc reconnect chưa có consumer thật.
 - Chưa có review của thành viên C/D/B; cần đọc bản sửa này trước khi tích hợp worker.
 
+### D-011 — Bên nhận croc chờ bên gửi vào relay trước
+
+- 2026-11-30, đã làm trên `maybe-final`, chờ B/D review.
+- croc 10.7.0 hỏng bắt tay ở cả hai bên khi bên nhận vào phòng relay trước (đã thử qua relay
+  VPS và relay cục bộ). Worker nhận ngay khi cấp vé nên tải đề và nộp bài luôn hỏng.
+- Chọn tín hiệu sẵn sàng thay vì chờ cố định theo dung lượng: croc băm file trước khi vào relay
+  nên thời gian phụ thuộc tốc độ đĩa. Mốc sẵn sàng lấy từ dòng `connection established` của
+  `croc --debug` (chỉ bật cho lượt gửi). Đầu ra debug có mật khẩu relay bị che một phần; engine
+  không ghi log đầu ra croc (đầu ra thường cũng in mật khẩu relay đầy đủ trong hướng dẫn nhận).
+- Chi tiết hợp đồng: `docs/handoffs/D-contract-requests.md`, mục D-CR-ready.
+
 ## Mẫu ghi một quyết định
 
 - Mã / ngày / trạng thái: đề xuất, đã thống nhất hoặc thay thế.

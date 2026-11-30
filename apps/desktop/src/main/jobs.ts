@@ -125,6 +125,8 @@ export class Jobs {
     if (ticket.assignmentId !== job.assignmentId) throw new TransferFailure('internal');
     job.ticket = ticket;
     job.signal.throwIfAborted();
+    // croc 10.7.0 breaks the handshake when the receiver joins the relay room first.
+    if (!send) await this.waitForSender(job, ticket);
     const options = {
       relay: this.config.relay,
       code: ticket.crocCode,
@@ -136,9 +138,18 @@ export class Jobs {
     job.transfer = transfer;
     job.update('transferring');
     const unsub = transfer.onProgress((p) => job.update('transferring', { bytesDone: p.bytesDone }));
+    let unannounced = false;
+    const unready = transfer.onReady(() => {
+      void this.announceSender(job, ticket).catch(() => {
+        unannounced = true;
+        transfer.cancel();
+      });
+    });
     const result = await transfer.done;
     unsub();
+    unready();
     job.signal.throwIfAborted();
+    if (unannounced) throw new TransferFailure('internal');
     if (!result.ok) {
       const reasons = {
         TIMEOUT: 'timeout',
@@ -152,6 +163,30 @@ export class Jobs {
         CROC_FAILED: 'internal',
       } as const;
       throw new TransferFailure(reasons[result.error.code]);
+    }
+  }
+  /** Receiver side: start croc only once the sender holds its relay room. */
+  private async waitForSender(job: Job, ticket: IssuedTicket) {
+    for (;;) {
+      const info = await this.api.call('getTicket', ticket.ticketId);
+      if (info.senderReady) return;
+      if (isTerminalTicketStatus(info.status)) throw new TransferFailure(info.failureReason ?? 'peer_disconnected');
+      if (Date.now() >= Date.parse(ticket.expiresAt)) throw new TransferFailure('timeout');
+      await delay(300, undefined, { signal: job.signal });
+    }
+  }
+  /** Sender side: tell the server croc is in the relay room so the receiver can start. */
+  private async announceSender(job: Job, ticket: IssuedTicket) {
+    for (let attempt = 1; ; attempt++) {
+      try {
+        await this.api.call('ticketSenderReady', ticket.ticketId);
+        return;
+      } catch (error) {
+        // A ticket that already ended will not accept the report; retry only transient failures.
+        if (attempt >= 3 || job.signal.aborted || (error instanceof ClientError && error.code === 'TICKET_STATE_INVALID'))
+          throw error;
+        await delay(1000, undefined, { signal: job.signal });
+      }
     }
   }
   async confirm(job: Job, ticket: IssuedTicket) {

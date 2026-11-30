@@ -16,6 +16,7 @@ let window: BrowserWindow | undefined;
 let tray: Tray | undefined;
 let desktop: Desktop | undefined;
 let quitting = false;
+if (process.platform === 'win32') app.setAppUserModelId('org.crocclassroom.desktop');
 const reveal = () => {
   window?.show();
   window?.focus();

@@ -34,6 +34,7 @@ triển khai phần phụ thuộc vào một nhóm hợp đồng khi cột "Revi
 | v1 (sửa trong bản đề xuất) | 2026-11-17 | `C/Backend` | `POST /auth/logout` đổi `auth: 'any'` → `'none'` để gọi lại bằng token đã hết hạn vẫn 204 | Chờ review |
 | v1 (bổ sung nội bộ server, M2) | 2026-11-17 | `C/Backend` | `TransferOutcomeHandler.onFetchVerified`; port `SeedingStats`; cột `assignments.storage_ref` (migration 2) | Chờ D review |
 | v1 (sửa nội bộ server, M3) | 2026-11-17 | `C/Backend` | Khoá "một vé chưa kết thúc" theo từng loại vé; `onSubmissionStored` bỏ `manifestHash` (C tự tính), trả `supersededStorageRefs`, C chuyển vé sang `xong`; D ghi vé vào `tickets` khi mở | Chờ D review |
+| v1 (bổ sung, tương thích) | 2026-11-30 | `maybe-final` | `POST /tickets/:id/sender-ready`; `TicketInfo.senderReady`; `Transfer.onReady` trong croc-engine. Bên nhận chỉ chạy croc sau khi bên gửi đã vào phòng relay (croc 10.7.0 hỏng bắt tay nếu bên nhận vào trước). Xem D-011 | Chờ B/D review |
 
 `CONTRACT_VERSION` trong `packages/shared/src/constants.ts` phải khớp bảng này; `/health` trả về số này.
 

@@ -184,6 +184,7 @@ export const fixtureTicketInfo: TicketInfo = {
   finishedAt: '2026-11-17T09:30:00.000Z',
   failureReason: null,
   receipt: fixtureReceipt,
+  senderReady: true,
 };
 
 export const fixtureSubmissionRows: SubmissionRow[] = [

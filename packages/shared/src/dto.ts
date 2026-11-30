@@ -198,6 +198,12 @@ export const TicketInfoSchema = z.object({
   failureReason: TransferFailureReasonSchema.nullable(),
   /** Chỉ có với vé `nop_bai` ở trạng thái `xong`, và chỉ trả cho chính SV đó. */
   receipt: ReceiptSchema.nullable(),
+  /**
+   * Bên gửi đã vào phòng trên relay. croc 10.7.0 hỏng bắt tay nếu bên nhận vào trước, nên bên nhận
+   * chỉ chạy croc sau khi trường này là true. Bên gửi là người dùng báo qua
+   * `POST /tickets/:id/sender-ready`; bên gửi là VPS thì server tự đặt.
+   */
+  senderReady: z.boolean(),
 });
 export type TicketInfo = z.infer<typeof TicketInfoSchema>;
 

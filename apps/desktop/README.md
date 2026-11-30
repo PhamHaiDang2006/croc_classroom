@@ -21,6 +21,18 @@ Nếu môi trường npm chưa tải Electron sau khi cài dependency, chạy `n
 
 Chạy `npm run package -w apps/desktop` trên hệ điều hành đích. Trên macOS, dùng thêm `-- x64` hoặc `-- arm64` để chọn kiến trúc. Kết quả nằm trong `apps/desktop/dist/installers`. Binary croc được kiểm SHA-256 và đặt trong resources bên cạnh giấy phép MIT.
 
+Build bộ cài Windows từ Linux: truyền hệ điều hành đích làm tham số thứ hai. Bước NSIS cần `wine`;
+nếu máy không có, chạy trong image chính thức của electron-builder (từ gốc repo, sau `npm ci` và `npm run build`
+của desktop):
+
+```sh
+docker run --rm --user "$(id -u):$(id -g)" -v "$PWD":/project -w /project/apps/desktop \
+  electronuserland/builder:wine \
+  bash -c 'export HOME=$(mktemp -d /tmp/home.XXXX); node scripts/package.mjs x64 win32'
+```
+
+DMG cho macOS vẫn phải build trên Mac.
+
 - Windows x64 tạo bộ cài NSIS. Với bản nội bộ chưa ký, kiểm tra nguồn gốc và checksum do nhóm phát hành cung cấp trước khi chọn **More info → Run anyway** nếu Windows cho phép.
 - macOS tạo DMG. Kéo ứng dụng vào Applications. Nếu Gatekeeper chặn bản nội bộ đã xác minh, dùng mục Privacy & Security của macOS để cho phép riêng ứng dụng.
 - Linux x64 tạo AppImage. Cấp quyền thực thi cho file rồi mở trên máy hỗ trợ AppImage.

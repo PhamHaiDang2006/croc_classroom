@@ -162,6 +162,8 @@ export function createMockCrocApi(options: MockCrocApiOptions = {}): MockCrocApi
       case 'settings.get':
         return ok(settings);
       case 'settings.update':
+        if ('deadlineReminders' in (data as Partial<AppSettings>) && user?.role !== 'student')
+          return fail('FORBIDDEN', 'Tính năng này dành cho sinh viên.');
         settings = { ...settings, ...(data as Partial<AppSettings>) };
         return ok(settings);
       case 'settings.chooseDirectory': {
@@ -172,11 +174,15 @@ export function createMockCrocApi(options: MockCrocApiOptions = {}): MockCrocApi
 
       case 'dialog.pickPayload': {
         const mode = (data as { mode: 'files' | 'directory' }).mode;
+        const files = mode === 'directory'
+          ? [{ path: 'bai-lam.pdf', size: 1_800_000 }, { path: 'src/main.ts', size: 100_000 }, { path: 'ket-qua.png', size: 500_000 }]
+          : [{ path: 'Đề bài.pdf', size: 512_000 }];
         const selection: PayloadSelection = {
           selectionId: nextId('sel'),
           label: mode === 'directory' ? 'bai-lam' : 'Đề bài.pdf',
-          fileCount: mode === 'directory' ? 3 : 1,
-          totalSize: mode === 'directory' ? 2_400_000 : 512_000,
+          files,
+          fileCount: files.length,
+          totalSize: files.reduce((sum, file) => sum + file.size, 0),
         };
         selections.set(selection.selectionId, selection);
         return ok(selection);
@@ -331,6 +337,7 @@ export function createMockCrocApi(options: MockCrocApiOptions = {}): MockCrocApi
             fileCount: selection.fileCount,
           };
           receipts.set(assignmentId, receipt);
+          found.latestReceipt = receipt;
           return { receipt };
         });
         return ok({ operationId });

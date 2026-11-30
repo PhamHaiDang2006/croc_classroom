@@ -14,6 +14,8 @@ import type {
 } from './types.js';
 
 class UnsafeTree extends Error {}
+/** croc 10.7.0 `--debug` line printed once the sender holds its relay room. */
+const READY_MARKER = 'connection established';
 async function measure(dir: string): Promise<number> {
   if (!(await lstat(dir)).isDirectory()) throw new UnsafeTree();
   let bytes = 0;
@@ -48,6 +50,14 @@ function run(binary: string, options: SendOptions | ReceiveOptions): Transfer {
   const sending = 'payloadDir' in options;
   const cwd = resolve(sending ? options.payloadDir : options.outDir);
   const listeners = new Set<(value: TransferProgress) => void>();
+  const readyListeners = new Set<() => void>();
+  let ready = false;
+  const markReady = () => {
+    if (ready || finished || failure) return;
+    ready = true;
+    for (const listener of readyListeners) listener();
+    readyListeners.clear();
+  };
   let child: ChildProcess | undefined;
   let failure: EngineErrorCode | undefined;
   let finished = false;
@@ -79,7 +89,10 @@ function run(binary: string, options: SendOptions | ReceiveOptions): Transfer {
           '--relay6',
           '',
         ];
-        if (sending) args.push('send', '--no-local', '.');
+        // croc prints nothing after joining the relay room except in debug mode, where
+        // "connection established" follows the room confirmation. Debug output also contains a
+        // masked relay password; output is never logged (see lastOutput).
+        if (sending) args.push('--debug', 'send', '--no-local', '.');
         stage = sending ? cwd : await mkdtemp(join(cwd, '.receive-'));
         if (failure) throw new Error('stopped');
         const proc = spawn(binary, args, {
@@ -93,6 +106,7 @@ function run(binary: string, options: SendOptions | ReceiveOptions): Transfer {
         const progress = progressReader(sending ? total : null, (p) => emit(p.bytesDone, p.bytesTotal));
         const output = (chunk: Buffer) => {
           lastOutput = (lastOutput + chunk.toString()).slice(-3000);
+          if (sending && !ready && lastOutput.includes(READY_MARKER)) markReady();
           progress(chunk.toString());
         };
         proc.stderr.on('data', output);
@@ -149,6 +163,7 @@ function run(binary: string, options: SendOptions | ReceiveOptions): Transfer {
       clearTimeout(timer);
       clearInterval(poll);
       listeners.clear();
+      readyListeners.clear();
       if (!sending && stage && failure) await rm(stage, { recursive: true, force: true }).catch(() => {});
     }
     const code = failure ?? 'CROC_FAILED';
@@ -161,6 +176,16 @@ function run(binary: string, options: SendOptions | ReceiveOptions): Transfer {
       listeners.add(listener);
       return () => {
         listeners.delete(listener);
+      };
+    },
+    onReady(listener) {
+      if (ready) {
+        listener();
+        return () => {};
+      }
+      if (sending && !finished) readyListeners.add(listener);
+      return () => {
+        readyListeners.delete(listener);
       };
     },
   };
