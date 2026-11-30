@@ -34,7 +34,11 @@ Xem [bàn giao D](../docs/handoffs/D.md) và [yêu cầu hợp đồng D](../doc
 4. Chọn `CADDY_PROXY_SUBNET` không trùng mạng Docker hoặc mạng host; đặt
    `CADDY_PROXY_IP` là địa chỉ khả dụng trong subnet này. Compose gán IP đó cho
    Caddy và cấu hình `TRUST_PROXY` chính xác bằng IP này, không tin toàn bộ subnet.
-   Kiểm tra cấu hình IP thực tế và quyền ghi `deploy/data` khi triển khai.
+   Docker chỉ cấp IP tự động cho container khác trong `CADDY_PROXY_IP_RANGE`
+   (mặc định nửa trên subnet), nên `CADDY_PROXY_IP` phải nằm trong subnet nhưng
+   ngoài dải này; nếu không, `server` khởi động trước có thể lấy mất IP của Caddy
+   và Caddy báo "Address already in use". Đổi subnet hoặc dải thì chạy
+   `docker compose down` trước để Docker tạo lại mạng. Kiểm tra cấu hình IP thực tế và quyền ghi `deploy/data` khi triển khai.
 5. Trên VPS Linux, tạo thư mục dữ liệu và cấp quyền cho UID/GID 1000 trước khi chạy
    (chỉ áp dụng cho thư mục dữ liệu mới; kiểm tra ownership trước khi đổi thư mục đã có):
 

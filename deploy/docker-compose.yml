@@ -88,4 +88,7 @@ networks:
     ipam:
       config:
         - subnet: ${CADDY_PROXY_SUBNET:-172.30.240.0/24}
+          # Dynamic addresses come only from this range, so no other container
+          # can take CADDY_PROXY_IP (keep that address outside the range).
+          ip_range: ${CADDY_PROXY_IP_RANGE:-172.30.240.128/25}
   relay:
