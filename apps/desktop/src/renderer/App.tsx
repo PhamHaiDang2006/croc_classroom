@@ -474,12 +474,11 @@ function Workspace({
       if (failure.kind === 'fetch') {
         const job = await unwrap(api.invoke('student.fetch', { assignmentId: assignment.id }));
         track(job.operationId, assignment.id, 'fetch', assignment.totalSize);
+      } else if (previousSelection) {
+        setReview({ id: assignment.id, payload: previousSelection, previous: assignment.latestReceipt?.version ?? 0 });
       } else {
-        const payload = previousSelection ?? await unwrap(api.invoke('dialog.pickPayload', { mode: 'directory' }));
-        if (payload) {
-          setSelection(payload);
-          setReview({ id: assignment.id, payload, previous: assignment.latestReceipt?.version ?? 0 });
-        }
+        // The assignment page offers both pickers; a folder-only dialog here grabbed whole folders.
+        setMessage('Chọn file hoặc thư mục bài làm để nộp lại.');
       }
     });
   }
@@ -505,12 +504,13 @@ function Workspace({
   }
   const published =
     detail && "status" in detail && detail.status === "da_phat_hanh";
-  const pick = () =>
-    run(async () =>
-      setSelection(
-        await unwrap(api.invoke("dialog.pickPayload", { mode: "directory" })),
-      ),
-    );
+  // A folder picker returns the folder it is showing when the user clicks a file, so
+  // single files need their own picker.
+  const pick = (mode: "files" | "directory") =>
+    run(async () => {
+      const picked = await unwrap(api.invoke("dialog.pickPayload", { mode }));
+      if (picked) setSelection(picked);
+    });
   function track(operationId: string, assignmentId: string, kind: TransferEvent['kind'], bytesTotal: number) {
     setTransfers((old) => old[operationId] ? old : { ...old, [operationId]: {
       operationId, assignmentId, kind, bytesTotal, bytesDone: 0, phase: 'preparing', at: new Date().toISOString(),
@@ -1044,17 +1044,23 @@ function Workspace({
                         <section className="submit-section">
                           <h3>Nộp bài làm</h3>
                           <p>
-                            Chọn đúng thư mục bài làm. Bản mới chỉ thay bản cũ
-                            sau khi được xác minh.
+                            {selection
+                              ? `Đã chọn: ${selection.label} · ${selection.fileCount} file · ${size(selection.totalSize)}.`
+                              : "Chọn file hoặc thư mục bài làm."}{" "}
+                            Bản mới chỉ thay bản cũ sau khi được xác minh.
                           </p>
                           <div className="actions">
                             <button
                               disabled={busy || transferring}
-                              onClick={() => void pick()}
+                              onClick={() => void pick("files")}
                             >
-                              {selection
-                                ? selection.label
-                                : "Chọn thư mục bài làm"}
+                              Chọn file
+                            </button>
+                            <button
+                              disabled={busy || transferring}
+                              onClick={() => void pick("directory")}
+                            >
+                              Chọn thư mục
                             </button>
                             <button
                               className={currentStudent?.local.hasWorkCopy ? 'primary' : ''}
@@ -1175,8 +1181,18 @@ function Workspace({
                   <input type="checkbox" disabled={busy}
                     checked={settings.deadlineReminders ?? false}
                     onChange={e => {
+                      // Show the new state at once; restore the saved one if main rejects it.
                       const deadlineReminders = e.target.checked;
-                      void run(async () => setSettings(await unwrap(api.invoke('settings.update', { deadlineReminders }))));
+                      const previous = settings;
+                      setSettings({ ...settings, deadlineReminders });
+                      void run(async () => {
+                        try {
+                          setSettings(await unwrap(api.invoke('settings.update', { deadlineReminders })));
+                        } catch (error) {
+                          setSettings(previous);
+                          throw error;
+                        }
+                      });
                     }} />
                   Nhắc trên máy này
                 </label>
@@ -1321,12 +1337,19 @@ function Workspace({
                 <p>
                   {selection
                     ? `${selection.label} · ${selection.fileCount} file · ${size(selection.totalSize)}`
-                    : "Chọn thư mục chứa bộ đề cần giao."}
+                    : "Chọn file đề, hoặc cả thư mục chứa bộ đề cần giao."}
                 </p>
                 <button
                   type="button"
                   disabled={busy}
-                  onClick={() => void pick()}
+                  onClick={() => void pick("files")}
+                >
+                  Chọn file đề
+                </button>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => void pick("directory")}
                 >
                   Chọn thư mục đề
                 </button>

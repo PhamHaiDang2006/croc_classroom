@@ -20,7 +20,10 @@ test("lecturer sees a published code, searches assignments and creates a new ass
   await expect(
     dialog.getByRole("button", { name: "Tạo và tải đề lên" }),
   ).toBeDisabled();
+  await dialog.getByRole("button", { name: "Chọn file đề" }).click();
+  await expect(dialog.getByText("Đề bài.pdf · 1 file")).toBeVisible();
   await dialog.getByRole("button", { name: "Chọn thư mục đề" }).click();
+  await expect(dialog.getByText(/bai-lam · 3 file/)).toBeVisible();
   await dialog.getByRole("button", { name: "Tạo và tải đề lên" }).click();
   await expect(dialog).not.toBeVisible();
   await expect(
@@ -44,7 +47,7 @@ test("student joins, receives files and sees a receipt only after submission com
   await expect(
     page.getByRole("button", { name: /Mở thư mục bài/ }),
   ).toBeVisible();
-  await page.getByRole("button", { name: "Chọn thư mục bài làm" }).click();
+  await page.getByRole("button", { name: "Chọn thư mục", exact: true }).click();
   await page.getByRole("button", { name: /Cần chú ý/ }).click();
   await expect(page.getByRole('button', { name: 'Mở bài tập' })).toBeVisible();
   await page.getByRole('button', { name: 'Mở bài tập' }).click();
@@ -135,7 +138,7 @@ test('failed transfer never creates a success receipt', async ({ page }) => {
   await page.goto('/?role=student&outcome=failed');
   await page.getByLabel('Mã bài từ giảng viên').fill('sao-mai-xanh-042');
   await page.getByRole('button', { name: 'Tham gia bài' }).click();
-  await page.getByRole('button', { name: 'Chọn thư mục bài làm' }).click();
+  await page.getByRole('button', { name: 'Chọn thư mục', exact: true }).click();
   await page.getByRole('button', { name: 'Kiểm tra bài nộp' }).click();
   await page.getByRole('button', { name: 'Xác nhận gửi bài' }).click();
   await expect(page.getByText('Truyền file thất bại', { exact: true })).toBeVisible();
