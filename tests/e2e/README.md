@@ -6,28 +6,33 @@ Thiết kế: mục 2 (chống mục tiêu), 7, 14 và 15 trong [system-design.m
 
 ## Trạng thái
 
-Chưa có harness E2E truyền file của ứng dụng. E2E cần server, croc-engine thật
-và client không giao diện từ các vai trò C/B; D điều phối môi trường/kịch bản
-nhưng chủ module sửa lỗi thuộc phần mình.
+`classroom.mjs` là harness E2E local: chạy server và worker thật, croc relay
+loopback, cùng hai app Electron (giảng viên và sinh viên). Harness tạo DB, tài
+khoản và file trong thư mục tạm, dùng mật khẩu relay ngẫu nhiên rồi dọn thư mục
+khi kết thúc. Cần các cổng TCP `29881`–`29885` đang trống.
 
-`node --test tests/e2e/deploy.test.mjs` kiểm tra cấu hình Compose qua Docker
-Compose CLI với giá trị giả; không cần Docker daemon. Đây là test cấu hình,
-không phải E2E hoặc test relay thật.
+Lệnh chạy sau khi build:
 
-## Phụ thuộc trước khi tự động hóa
+```powershell
+npm run build
+node tests/e2e/classroom.mjs
+```
 
-- Shared v1 chốt ticket ID, trạng thái, lỗi, correlation và quy tắc retry.
-- Worker cung cấp kiểm soát được giới hạn đồng thời, timeout, huỷ và fixture file.
-- Server có cấu hình test cô lập, reset dữ liệu an toàn và tài khoản fixture.
-- Client test dùng đúng interface main/croc-engine; không tự tạo giao thức mock
-  riêng hoặc dùng mock để tuyên bố đã xác minh truyền file thật.
-- Mỗi kết quả ghi commit, lệnh, môi trường và phân biệt unit/mock, local relay,
-  VPS/mạng thật.
+Lần chạy gần nhất: Windows x64, Node 24.11.1; lệnh trên chạy đến hết với kết quả
+đạt cho upload, xác minh/publish, sinh viên nhận file qua relay thật, biên nhận
+hai phiên bản bài nộp, giảng viên thu bài, seeder, xoá bài, giới hạn slot, hàng
+đợi và hết hạn vé. Đây là **kiểm thử thật trên một máy qua loopback**; không
+chứng minh kết nối LAN, firewall, VPS, nhiều máy hoặc nhiều hệ điều hành.
+Harness tự xác nhận fingerprint bằng fixture local, không kiểm thử UX xác minh
+fingerprint ngoài băng.
 
-## Bộ tình huống vé và worker cần tự động hóa
+`node --test tests/e2e/deploy.test.mjs` chỉ kiểm tra cấu hình Compose qua Docker
+Compose CLI với giá trị giả; không cần Docker daemon và không thay thế E2E.
 
-Dùng interface và fixture v1 sau khi review; không xem `FakeTicketIssuer` của C là
-implementation của D. Các kịch bản sau **chưa có test D**, và chưa được đánh dấu đạt:
+## Bộ tình huống vé và worker còn cần kiểm thử
+
+Dùng interface thật; không xem `FakeTicketIssuer` của C là implementation của D.
+Các tình huống sau chưa được bao phủ bởi `classroom.mjs` và chưa được đánh dấu đạt:
 
 | Tình huống | Kết quả cần kiểm tra |
 |---|---|
@@ -45,14 +50,17 @@ implementation của D. Các kịch bản sau **chưa có test D**, và chưa đ
 ## Việc cần làm
 
 - [ ] Môi trường kiểm thử:
+  - [x] Server, worker, relay loopback và hai client Electron local qua `classroom.mjs`.
   - [ ] Docker Compose chạy server và relay trên máy cục bộ.
-  - [ ] Nhiều client: dùng các module trong [`apps/desktop/src/main`](../../apps/desktop/src/main/README.md), chạy không giao diện.
-  - [ ] Giả lập được IP công khai và subnet LAN cho từng client.
+  - [ ] Nhiều máy với IP công khai/subnet LAN có thể kiểm soát.
 
 ## Kịch bản
 
-- [ ] Giảng viên tạo bài. Code phrase chỉ dùng được sau khi VPS đã xác minh đề.
-- [ ] Sinh viên 1 nhận đề từ VPS. Sinh viên 2 cùng LAN nhận từ sinh viên 1.
+- [x] Giảng viên tạo bài; code phrase chỉ hoạt động sau khi worker local xác minh đề.
+- [x] Sinh viên nhận đề từ worker local qua relay Croc thật.
+- [x] Nộp hai phiên bản, kiểm tra biên nhận và giảng viên thu file đã giải mã.
+- [x] Kiểm tra seeder có xác thực, hàng đợi một slot, hết hạn vé và xoá bài.
+- [ ] Sinh viên 2 cùng LAN nhận đề từ sinh viên 1.
 - [ ] Hai máy cùng IP công khai nhưng khác subnet thì **không** được ghép là cùng LAN.
 - [ ] File từ seeder sai manifest: phát hiện và fallback; chỉ loại/cấm nguồn theo chính sách có bằng chứng đã được duyệt.
 - [ ] Seeder tắt máy giữa chừng: vé hết hạn, sinh viên nhận lại từ nguồn khác.

@@ -42,6 +42,7 @@ it.each([true, false])(
         (e) => events.push(e),
         () => {},
         () => [],
+        { trustedFingerprint: () => undefined },
       );
       const input = join(dir, 'input'),
         output = join(dir, 'output');
@@ -83,6 +84,7 @@ function harness(dir: string) {
     (e) => events.push(e),
     () => {},
     () => [],
+    { trustedFingerprint: () => undefined },
   );
   return { api, engine, events, jobs };
 }

@@ -7,6 +7,9 @@ import type {
   IpcResult,
   LecturerAssignment,
   LecturerAssignmentDetail,
+  MonitoredAccount,
+  MonitoredTransfer,
+  OperatorMonitorResponse,
   PayloadSelection,
   Receipt,
   SessionState,
@@ -149,12 +152,16 @@ export function App({ api, demo }: { api: CrocApi; demo: boolean }) {
           Đang mở lớp học…
         </main>
       ) : session.user ? (
-        <Workspace
-          key={session.user.id}
-          api={api}
-          session={session}
-          demo={demo}
-        />
+        session.user.role === 'operator' ? (
+          <OperatorDashboard key={session.user.id} api={api} user={session.user} />
+        ) : (
+          <Workspace
+            key={session.user.id}
+            api={api}
+            session={session}
+            demo={demo}
+          />
+        )
       ) : (
         <Login api={api} demo={demo} onLogin={setSession} />
       )}
@@ -171,7 +178,7 @@ function Login({
   demo: boolean;
   onLogin: (value: SessionState) => void;
 }) {
-  const [role, setRole] = useState<"lecturer" | "student">("lecturer");
+  const [role, setRole] = useState<"lecturer" | "student" | "operator">("lecturer");
   const [activate, setActivate] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -196,7 +203,7 @@ function Login({
             : api.invoke("session.login", {
                 serverUrl: value("server"),
                 credentials:
-                  role === "lecturer"
+                  role !== "student"
                     ? {
                         role,
                         username: value("account"),
@@ -245,6 +252,15 @@ function Login({
           >
             Sinh viên
           </button>
+          <button
+            aria-pressed={role === "operator"}
+            onClick={() => {
+              setRole("operator");
+              setActivate(false);
+            }}
+          >
+            Vận hành
+          </button>
         </div>
         <form onSubmit={submit}>
           <label>
@@ -260,7 +276,7 @@ function Login({
             <small id="server-help">{demo ? "Bản xem thử đã điền sẵn địa chỉ mẫu." : "Nhập địa chỉ máy chủ lớp do người quản trị cung cấp."}</small>
           </label>
           <label>
-            {role === "lecturer" ? "Tên đăng nhập" : "Mã số sinh viên"}
+            {role === "student" ? "Mã số sinh viên" : "Tên đăng nhập"}
             <input name="account" autoComplete="username" required />
           </label>
           {activate && (
@@ -302,13 +318,189 @@ function Login({
           <p className="hint">
             Tài khoản mẫu:{" "}
             {role === "lecturer"
-              ? "giangvien / matkhau-gv-123"
+              ? role === "lecturer"
+                ? "giangvien / matkhau-gv-123"
+                : "dùng tài khoản vận hành do quản trị viên cấp"
               : "20210001 / matkhau-sv-123"}
             .
           </p>
         )}
       </section>
     </main>
+  );
+}
+
+function OperatorDashboard({
+  api,
+  user,
+}: {
+  api: CrocApi;
+  user: Extract<NonNullable<SessionState['user']>, { role: 'operator' }>;
+}) {
+  const [report, setReport] = useState<OperatorMonitorResponse | null>(null);
+  const [historyRows, setHistoryRows] = useState<MonitoredTransfer[]>([]);
+  const [historyOffset, setHistoryOffset] = useState(0);
+  const [error, setError] = useState('');
+  const [loading, setLoading] = useState(true);
+
+  const refresh = useCallback(async () => {
+    try {
+      const value = await unwrap(api.invoke('operator.monitor', { historyOffset }));
+      setReport(value);
+      setHistoryRows((previous) => {
+        const rows = historyOffset === 0 ? [] : previous;
+        const merged = new Map(rows.map((row) => [row.ticketId, row]));
+        for (const row of value.history) merged.set(row.ticketId, row);
+        return [...merged.values()].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+      });
+      setError('');
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setLoading(false);
+    }
+  }, [api, historyOffset]);
+
+  useEffect(() => {
+    void refresh();
+    const timer = setInterval(() => void refresh(), 5000);
+    return () => clearInterval(timer);
+  }, [refresh]);
+
+  return (
+    <div className="app-shell">
+      <header className="masthead">
+        <a className="brand" href="./"><Mark />croc<span>classroom</span></a>
+        <nav className="side-nav" aria-label="Điều hướng chính">
+          <span>Giám sát máy chủ</span>
+        </nav>
+        <div className="account-bar">
+          <div className="profile">
+            <span className="avatar">{user.fullName.slice(0, 1)}</span>
+            <div><strong>{user.fullName}</strong><small>Tài khoản vận hành</small></div>
+          </div>
+          <button className="text-button" onClick={() => void unwrap(api.invoke('session.logout'))}>
+            Đăng xuất
+          </button>
+        </div>
+      </header>
+      <main className="main">
+        <div className="page-body">
+          <header className="page-heading">
+            <div>
+              <h1>Giám sát máy chủ</h1>
+              <p>Đang làm mới mỗi 5 giây · Lịch sử lưu 7 ngày</p>
+            </div>
+            <button onClick={() => void refresh()}>Cập nhật ngay</button>
+          </header>
+          {error && <div className="notice error" role="alert">{error}</div>}
+          {loading && !report ? <p role="status">Đang tải dữ liệu giám sát…</p> : report ? (
+            <>
+              <section className="monitor-summary" aria-label="Tổng quan tài khoản và phiên truyền">
+                <article className="surface"><span>Giảng viên</span><strong>{report.lecturers.length}</strong></article>
+                <article className="surface"><span>Sinh viên</span><strong>{report.students.length}</strong></article>
+                <article className="surface"><span>Phiên đang chạy</span><strong>{report.activeTransfers.length}</strong></article>
+                <article className="surface"><span>Cập nhật lúc</span><strong>{new Date(report.serverTime).toLocaleTimeString('vi-VN')}</strong></article>
+              </section>
+              <MonitorAccounts accounts={[...report.lecturers, ...report.students]} />
+              <MonitorTransfers title="Phiên đang chạy" rows={report.activeTransfers} />
+              <MonitorTransfers title="Lịch sử truyền file" rows={historyRows} />
+              {report.hasMoreHistory && (
+                <button onClick={() => setHistoryOffset(report.historyOffset + report.history.length)}>
+                  Tải các phiên cũ hơn
+                </button>
+              )}
+              <p className="monitor-privacy">
+                IP hiển thị là địa chỉ mà server quan sát được trên HTTP/WebSocket, không khẳng định
+                đó là IP đầu cuối của kết nối Croc qua relay. Nội dung và tên file không được ghi vào
+                lịch sử giám sát.
+              </p>
+            </>
+          ) : null}
+        </div>
+      </main>
+    </div>
+  );
+}
+
+function MonitorAccounts({ accounts }: { accounts: MonitoredAccount[] }) {
+  return (
+    <section className="surface monitor-section">
+      <h2>Tài khoản giảng viên và sinh viên</h2>
+      <div className="monitor-table-wrap">
+        <table className="monitor-table">
+          <thead><tr><th>Vai trò</th><th>Tài khoản</th><th>Họ tên</th><th>Lớp</th><th>Trạng thái</th><th>Hoạt động gần nhất</th></tr></thead>
+          <tbody>{accounts.map((account) => (
+            <tr key={account.id}>
+              <td>{account.role === 'lecturer' ? 'Giảng viên' : 'Sinh viên'}</td>
+              <td>{account.username ?? account.mssv}</td>
+              <td>{account.fullName}</td>
+              <td>{account.classLabel ?? '—'}</td>
+              <td>{account.disabled ? 'Đã vô hiệu hóa' : account.activated ? 'Đã kích hoạt' : 'Chưa kích hoạt'}</td>
+              <td>{account.lastSeenAt ? date(account.lastSeenAt) : 'Chưa đăng nhập'}</td>
+            </tr>
+          ))}</tbody>
+        </table>
+      </div>
+      {accounts.length === 0 && <p>Chưa có tài khoản để hiển thị.</p>}
+    </section>
+  );
+}
+
+const transferKindLabel: Record<MonitoredTransfer['kind'], string> = {
+  gv_tai_len: 'Giảng viên tải đề lên',
+  phat_de: 'Sinh viên nhận đề',
+  nop_bai: 'Sinh viên nộp bài',
+  gv_thu_bai: 'Giảng viên thu bài',
+};
+const transferStatusLabel: Record<MonitoredTransfer['status'], string> = {
+  cho: 'Đang chờ',
+  dang_chay: 'Đang chạy',
+  xong: 'Hoàn tất',
+  loi: 'Lỗi',
+  het_han: 'Hết hạn',
+  huy: 'Đã hủy',
+};
+function formatDuration(ms: number | null) {
+  if (ms === null) return '—';
+  const seconds = Math.floor(ms / 1000);
+  return `${Math.floor(seconds / 60)} phút ${seconds % 60} giây`;
+}
+function formatRate(bytesPerSecond: number | null) {
+  if (bytesPerSecond === null) return '—';
+  return `${size(bytesPerSecond)}/giây`;
+}
+function observedIp(ip: string | null, source: string | null) {
+  return ip ? `${ip} (${source === 'websocket' ? 'WS' : 'HTTP'})` : 'Không ghi nhận';
+}
+function MonitorTransfers({ title, rows }: { title: string; rows: MonitoredTransfer[] }) {
+  return (
+    <section className="surface monitor-section">
+      <h2>{title} <small>({rows.length})</small></h2>
+      {rows.length === 0 ? <p>Không có phiên.</p> : (
+        <div className="monitor-table-wrap">
+          <table className="monitor-table">
+            <thead><tr><th>Thời gian</th><th>Loại / bài</th><th>Gửi → nhận</th><th>Đường truyền</th><th>Trạng thái</th><th>Dung lượng</th><th>Thời lượng</th><th>Tốc độ TB</th><th>IP quan sát được</th></tr></thead>
+            <tbody>{rows.map((row) => (
+              <tr key={row.ticketId}>
+                <td>{date(row.startedAt ?? row.createdAt)}</td>
+                <td>{transferKindLabel[row.kind]}<small>{row.assignmentTitle}</small></td>
+                <td>{row.senderLabel} → {row.receiverLabel}</td>
+                <td>{row.route === 'peer' ? 'Peer' : 'VPS/relay'}</td>
+                <td>{transferStatusLabel[row.status]}{row.failureReason ? ` · ${row.failureReason}` : ''}</td>
+                <td>{row.transferredBytes === null ? `Dự kiến ${size(row.expectedBytes)}` : size(row.transferredBytes)}</td>
+                <td>{formatDuration(row.durationMs)}</td>
+                <td>{formatRate(row.averageBytesPerSecond)}{row.bytesSource === 'manifest' ? ' (ước tính)' : ''}</td>
+                <td>
+                  Gửi: {observedIp(row.senderObservedIp, row.senderIpSource)}<br />
+                  Nhận: {observedIp(row.receiverObservedIp, row.receiverIpSource)}
+                </td>
+              </tr>
+            ))}</tbody>
+          </table>
+        </div>
+      )}
+    </section>
   );
 }
 
@@ -336,6 +528,10 @@ function Workspace({
   const [rows, setRows] = useState<SubmissionRowView[]>([]);
   const [students, setStudents] = useState<Student[]>([]);
   const [settings, setSettings] = useState<AppSettings | null>(null);
+  const [cryptoStatus, setCryptoStatus] = useState<{ fingerprint: string | null; recoveryRequired: boolean } | null>(null);
+  const [cryptoRoster, setCryptoRoster] = useState<{ userId: string; mssv: string; fullName: string; fingerprint: string }[]>([]);
+  const [recoveryPhrase, setRecoveryPhrase] = useState<string | null>(null);
+  const [importPhrase, setImportPhrase] = useState("");
   const [transfers, setTransfers] = useState<Record<string, TransferEvent>>({});
   const [receipt, setReceipt] = useState<Receipt | null>(null);
   const [message, setMessage] = useState("");
@@ -344,7 +540,7 @@ function Workspace({
   const [loading, setLoading] = useState(true);
   const [connection, setConnection] = useState("connecting");
   const [modal, setModal] = useState<
-    "create" | "delete" | "import" | "deadline" | "cache" | null
+    "create" | "delete" | "import" | "deadline" | "cache" | "crypto-import" | null
   >(null);
   const [selection, setSelection] = useState<PayloadSelection | null>(null);
   const [review, setReview] = useState<{ id: string; payload: PayloadSelection; previous: number } | null>(null);
@@ -446,8 +642,10 @@ function Workspace({
       if (next === "attention") await refresh();
       if (next === "students")
         setStudents(await unwrap(api.invoke("students.list")));
-      if (next === "settings")
+      if (next === "settings") {
         setSettings(await unwrap(api.invoke("settings.get")));
+        setCryptoStatus(await unwrap(api.invoke("crypto.status")));
+      }
     });
   }
   const latestTransfer = Object.values(transfers)
@@ -521,6 +719,10 @@ function Workspace({
     const data = new FormData(e.currentTarget);
     await run(async () => {
       if (!selection) throw new Error("Hãy chọn bộ file đề bài trước.");
+      const verifiedFingerprints = cryptoRoster.map((student) => ({
+        userId: student.userId,
+        fingerprint: String(data.get(`fingerprint-${student.userId}`) ?? "").trim().toLowerCase(),
+      }));
       const deadline = String(data.get("deadline") ?? "");
       const result = await unwrap(
         api.invoke("assignments.create", {
@@ -528,6 +730,7 @@ function Workspace({
           description: String(data.get("description")),
           deadlineAt: deadline ? new Date(deadline).toISOString() : null,
           selectionId: selection.selectionId,
+          verifiedFingerprints,
         }),
       );
       track(result.operationId, result.assignment.id, 'upload', result.assignment.totalSize);
@@ -621,6 +824,9 @@ function Workspace({
                 onClick={() => {
                   setSelection(null);
                   setModal("create");
+                  if (!demo) void run(async () => {
+                    setCryptoRoster((await unwrap(api.invoke("crypto.roster"))).students);
+                  });
                 }}
               >
                 + Tạo bài tập
@@ -660,9 +866,10 @@ function Workspace({
                     const codePhrase = String(
                       new FormData(e.currentTarget).get("code"),
                     );
+                    const expectedFingerprint = String(new FormData(e.currentTarget).get("fingerprint")).trim().toLowerCase();
                     void run(async () => {
                       const joined = await unwrap(
-                        api.invoke("student.join", { codePhrase }),
+                        api.invoke("student.join", { codePhrase, expectedFingerprint }),
                       );
                       await refresh();
                       setSelected(joined.id);
@@ -674,6 +881,16 @@ function Workspace({
                     id="join-code"
                     name="code"
                     placeholder="Ví dụ: sao-mai-xanh-042"
+                    required
+                  />
+                  <label htmlFor="join-fingerprint">Fingerprint giảng viên (xác minh qua kênh độc lập)</label>
+                  <input
+                    id="join-fingerprint"
+                    name="fingerprint"
+                    minLength={64}
+                    maxLength={64}
+                    pattern="[0-9a-fA-F]{64}"
+                    placeholder="64 ký tự hex do giảng viên cung cấp"
                     required
                   />
                   <button disabled={busy} className={!detail ? "primary" : ""}>
@@ -1197,6 +1414,30 @@ function Workspace({
                   Nhắc trên máy này
                 </label>
               </div>}
+              <div className="setting-row">
+                <div>
+                  <h3>Khóa mã hóa đầu cuối</h3>
+                  <p>{cryptoStatus?.recoveryRequired ? 'Thiếu khóa cục bộ; hãy khôi phục từ bản sao lưu trước khi nhận/nộp nội dung mới.' : 'Fingerprint công khai để trao đổi và xác minh qua kênh độc lập.'}</p>
+                  {cryptoStatus?.fingerprint && <code>{cryptoStatus.fingerprint}</code>}
+                  {!cryptoStatus?.fingerprint && <p className="error">Chưa có khóa cục bộ. Cần khôi phục khóa.</p>}
+                </div>
+                <div className="actions">
+                  {cryptoStatus?.fingerprint && <button disabled={busy} onClick={() => void run(async () => {
+                    await navigator.clipboard.writeText(cryptoStatus.fingerprint!);
+                    setMessage('Đã sao chép fingerprint của bạn.');
+                  })}>Sao chép fingerprint</button>}
+                  <button disabled={busy || !cryptoStatus?.fingerprint} onClick={() => void run(async () => {
+                    const backup = await unwrap(api.invoke('crypto.exportRecovery'));
+                    if (backup.saved && backup.phrase) setRecoveryPhrase(backup.phrase);
+                  })}>Tạo bản sao lưu khóa</button>
+                  {cryptoStatus?.recoveryRequired && <button disabled={busy} onClick={() => setModal('crypto-import')}>Khôi phục khóa</button>}
+                </div>
+              </div>
+              {recoveryPhrase && <div className="notice" role="status">
+                <strong>Lưu cụm khôi phục ở nơi an toàn, tách khỏi thiết bị này. Không thể xem lại sau khi đóng.</strong>
+                <code>{recoveryPhrase}</code>
+                <button onClick={() => setRecoveryPhrase(null)}>Đã lưu</button>
+              </div>}
               <h2>Thư mục lưu bài</h2>
               {(["workDir", "collectDir"] as const).map((field) => (
                 <div className="setting-row" key={field}>
@@ -1301,6 +1542,7 @@ function Workspace({
                 ? "Xoá bài tập này?"
                 : modal === "import"
                   ? "Nhập danh sách sinh viên"
+                  : modal === 'crypto-import' ? 'Khôi phục khóa mã hóa'
                   : modal === 'cache' ? 'Xoá cache chia sẻ?' : "Thay đổi hạn nộp"
           }
           close={() => {
@@ -1359,11 +1601,44 @@ function Workspace({
                   </small>
                 )}
               </div>
+              <fieldset>
+                <legend>Xác minh fingerprint từng sinh viên đã kích hoạt</legend>
+                <p>Đối chiếu fingerprint hiển thị với giá trị nhận từ chính sinh viên qua kênh độc lập đáng tin cậy. Không xác minh bằng cách hỏi lại qua cùng máy chủ.</p>
+                {cryptoRoster.map((student) => (
+                  <label key={student.userId}>
+                    {student.fullName} · {student.mssv}
+                    <small>Fingerprint trên máy chủ: {student.fingerprint}</small>
+                    <input
+                      name={`fingerprint-${student.userId}`}
+                      minLength={64}
+                      maxLength={64}
+                      pattern="[0-9a-fA-F]{64}"
+                      placeholder="Nhập fingerprint đã xác minh"
+                      required
+                    />
+                  </label>
+                ))}
+                {cryptoRoster.length === 0 && <p>Chưa có sinh viên kích hoạt có khóa mã hóa để xác minh.</p>}
+              </fieldset>
               <button className="primary" disabled={busy || !selection}>
                 {busy ? "Đang tạo…" : "Tạo và tải đề lên"}
               </button>
             </form>
           )}
+          {modal === 'crypto-import' && <form onSubmit={(event) => {
+            event.preventDefault();
+            void run(async () => {
+              const restored = await unwrap(api.invoke('crypto.importRecovery', { phrase: importPhrase }));
+              setCryptoStatus({ fingerprint: restored.fingerprint, recoveryRequired: false });
+              setImportPhrase('');
+              setModal(null);
+              setMessage('Đã khôi phục khóa mã hóa.');
+            });
+          }}>
+            <p>Chọn tệp bản sao lưu trong hộp thoại tiếp theo, rồi nhập cụm khôi phục đã lưu khi tạo bản sao.</p>
+            <label>Cụm khôi phục<input value={importPhrase} onChange={(event) => setImportPhrase(event.target.value)} minLength={20} maxLength={200} required /></label>
+            <button className="primary" disabled={busy || importPhrase.length < 20}>Chọn bản sao lưu và khôi phục</button>
+          </form>}
           {modal === "delete" && (
             <>
               <p>

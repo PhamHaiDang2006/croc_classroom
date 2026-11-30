@@ -61,6 +61,30 @@ describe('giảng viên', () => {
   });
 });
 
+describe('tài khoản vận hành', () => {
+  it('đăng nhập riêng, chỉ dùng endpoint operator và tải lại session qua /operator/me', async () => {
+    h = await accountsHarness();
+    await h.accounts.service.createOperator({
+      username: 'operator1',
+      fullName: 'Quản trị vận hành',
+      password: 'mat-khau-op-123',
+    });
+    const login = await h.call('POST', '/auth/login', {
+      body: { role: 'operator', username: 'operator1', password: 'mat-khau-op-123' },
+    });
+    const session = SessionSchema.parse(login.json());
+    expect(session.user).toMatchObject({ role: 'operator', username: 'operator1' });
+    expect((await h.call('GET', '/me', { token: session.token })).statusCode).toBe(403);
+    expect((await h.call('GET', '/operator/me', { token: session.token })).json()).toMatchObject({
+      id: session.user.id,
+      role: 'operator',
+      username: 'operator1',
+    });
+    const lecturer = await h.loginLecturer();
+    expect((await h.call('GET', '/operator/me', { token: lecturer })).statusCode).toBe(403);
+  });
+});
+
 describe('nhập CSV', () => {
   it('tạo SV chưa kích hoạt kèm mã một lần; nhập lại thì bỏ qua MSSV đã có', async () => {
     h = await accountsHarness();

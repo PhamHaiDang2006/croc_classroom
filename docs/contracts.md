@@ -1,8 +1,9 @@
 # Hợp đồng giao tiếp
 
-**Trạng thái: hợp đồng v1 đã có định nghĩa thực thi trong mã nguồn (bootstrap M0, C, 2026-11-17)
-nhưng CHƯA được các bên sử dụng review.** Chưa phần nào được coi là đã chốt. Không bắt đầu
-triển khai phần phụ thuộc vào một nhóm hợp đồng khi cột "Review" của nhóm đó còn trống.
+**Trạng thái: mã nguồn hiện dùng hợp đồng v3 (`CONTRACT_VERSION = 3`).** v2 bổ sung mã hóa
+payload đầu-cuối; v3 bổ sung tài khoản vận hành và dashboard giám sát. Các thay đổi đang có
+trong working tree; người dùng giao tính năng nhưng việc đó không thay cho review A/B/C/D.
+Các nhóm hợp đồng chưa có xác nhận review ở bảng dưới vẫn cần bên quản lý và bên sử dụng review.
 
 ## Phiên bản
 
@@ -26,7 +27,8 @@ triển khai phần phụ thuộc vào một nhóm hợp đồng khi cột "Revi
   để biết callback được chấp nhận trước khi phát sự kiện. Upload/submission kiểm hạn
   ngay tại commit, không chỉ trông chờ vòng quét timeout của D.
 - Sau restart D vẫn phải huỷ vé chưa kết thúc, tiếp tục các bài `deleting = 1`, dọn
-  hàng đợi GC và orphan payload chưa commit. Worker thực tế chưa được triển khai.
+  hàng đợi GC và orphan payload chưa commit. Distribution/worker đã có implementation
+  trong source; restart recovery và VPS production chưa được kiểm chứng trong task này.
 
 | Phiên bản | Ngày | Branch / PR | Nội dung | Trạng thái |
 |---|---|---|---|---|
@@ -35,6 +37,8 @@ triển khai phần phụ thuộc vào một nhóm hợp đồng khi cột "Revi
 | v1 (bổ sung nội bộ server, M2) | 2026-11-17 | `C/Backend` | `TransferOutcomeHandler.onFetchVerified`; port `SeedingStats`; cột `assignments.storage_ref` (migration 2) | Chờ D review |
 | v1 (sửa nội bộ server, M3) | 2026-11-17 | `C/Backend` | Khoá "một vé chưa kết thúc" theo từng loại vé; `onSubmissionStored` bỏ `manifestHash` (C tự tính), trả `supersededStorageRefs`, C chuyển vé sang `xong`; D ghi vé vào `tickets` khi mở | Chờ D review |
 | v1 (bổ sung, tương thích) | 2026-11-30 | `maybe-final` | `POST /tickets/:id/sender-ready`; `TicketInfo.senderReady`; `Transfer.onReady` trong croc-engine. Bên nhận chỉ chạy croc sau khi bên gửi đã vào phòng relay (croc 10.7.0 hỏng bắt tay nếu bên nhận vào trước). Xem D-011 | Chờ B/D review |
+| v2 | 2026-11-30 | working tree | Public-key endpoints, encrypted payload descriptors cho bài/nộp/thu, IPC key lifecycle và xử lý legacy | Người dùng duyệt; review A/B/C/D còn chờ |
+| v3 | 2026-11-30 | working tree | Role `operator`, đăng nhập/session riêng, `GET /operator/me`, `GET /operator/monitor`, IPC `operator.monitor`; migration 5 ghi audit phiên, thời lượng, byte và IP quan sát kèm nguồn; retention 7 ngày | Người dùng giao tính năng; review A/B/C/D còn chờ |
 
 `CONTRACT_VERSION` trong `packages/shared/src/constants.ts` phải khớp bảng này; `/health` trả về số này.
 
@@ -54,6 +58,7 @@ không chép lại schema.
 | Thống kê seeder (nội bộ server) | [`apps/server/src/ports/seeding.ts`](../apps/server/src/ports/seeding.ts) | D | C | |
 | Manifest | [`packages/shared/src/manifest.ts`](../packages/shared/src/manifest.ts), [`node/manifest-fs.ts`](../packages/shared/src/node/manifest-fs.ts) | B, C | D | |
 | Schema CSDL | [`apps/server/src/db/migrations.ts`](../apps/server/src/db/migrations.ts) | C | D | |
+| Mã hóa payload / khóa công khai | [`packages/shared/src/crypto.ts`](../packages/shared/src/crypto.ts), `rest.ts`, `dto.ts`, `ipc.ts` | C; B cung cấp crypto implementation | A, B, D | Chờ review |
 
 Người review ghi tên + ngày vào cột "Review" khi đồng ý, hoặc ghi đề xuất sửa vào
 `docs/handoffs/<vai-tro>-contract-requests.md`.
@@ -78,6 +83,30 @@ Kết quả chạy với mock không chứng minh luồng thật. Thông tin đ�
 - Code phrase dạng `tu-tu-tu-NNN` (≈ 31 bit), không phân biệt hoa thường; client gõ lỏng được
   chuẩn hoá bằng `normalizeCodePhrase`.
 - Mã kích hoạt Crockford base32 `XXXX-XXXX-XXXX`; so sánh sau `normalizeActivationCode`.
+
+**Payload mã hóa đầu-cuối (v2)**
+- Payload bài tập và bài nộp mới phải có encrypted descriptor; bản ghi cũ có descriptor
+  `null` là legacy/plaintext và không được hiển thị như đã mã hóa. Không tự chuyển đổi bản cũ.
+- Client mã hóa nội dung, tên/đường dẫn và manifest plaintext; server nhận ciphertext,
+  descriptor đã ký và wrapped key cho từng người nhận. Server xác thực key đã đăng ký,
+  chữ ký, fingerprint và roster nhưng không thể kiểm tra manifest plaintext.
+- Khóa riêng ở client; fingerprint cần được xác minh ngoài băng trước khi tin cậy public key.
+  Private key và recovery phrase không thuộc API hay log của server.
+- Tiêu đề/mô tả bài, tài khoản, thời điểm và metadata truyền tải hiện vẫn hiển thị với server.
+  Chỉ mã hóa nội dung payload, không che metadata nghiệp vụ này.
+- Client phải từ chối giải mã khi thiếu wrapped key, sai fingerprint/chữ ký hoặc xác thực
+  ciphertext thất bại. Sinh viên kích hoạt sau lúc phát hành không được join bài đã mã hóa
+  nếu không nằm trong recipient roster của descriptor.
+
+**Giám sát vận hành (v3)**
+- Tài khoản `operator` được tạo riêng bằng CLI, có session riêng và chỉ gọi endpoint `auth: 'operator'`.
+  `/me` và API lớp học không cấp quyền cho operator; `/operator/me` dùng khôi phục session operator.
+- `GET /operator/monitor` trả danh sách tài khoản lớp học, phiên đang hoạt động và lịch sử có phân
+  trang. Audit được giữ tối đa 7 ngày; metadata không gồm tên file, nội dung, Croc code hay bí mật relay.
+- IP chỉ được lưu khi server quan sát qua HTTP hoặc WebSocket và luôn kèm nguồn (`http`/`websocket`).
+  Địa chỉ đó không được khẳng định là IP peer Croc qua relay. Byte đo bởi CrocEngine ghi nguồn
+  `croc_engine`; peer không có số đo engine phía server dùng dung lượng manifest (`manifest`).
+  Tốc độ trung bình được tính từ byte đã ghi và thời lượng phiên, nên nguồn manifest là ước tính.
 
 **Lỗi REST**
 - Body lỗi luôn là `{ error: { code, message, details? } }`; HTTP status theo `ERROR_HTTP_STATUS`.
@@ -178,6 +207,7 @@ Kết quả chạy với mock không chứng minh luồng thật. Thông tin đ�
 | Lượt truyền treo giữ slot VPS đến hết hạn (đề 1 GB ≈ 2,9 giờ) | Chưa đề xuất | Huỷ khi tiến trình không tăng sau một khoảng thời gian | D, B |
 | Định dạng code croc và cách relay chia phòng | `CrocEngine.generateCode()` | B kiểm chứng với croc 10.7.0 khi nhiều lượt chạy song song | B |
 | Tiêu chí hiệu năng và thử LAN thật | Chưa đề xuất | Con số đo được | Cả nhóm |
+| Review contract v2/E2EE và tích hợp đa máy/VPS | D-CR-e2ee đã được người dùng duyệt; triển khai có trong working tree | Review vai trò và E2E production còn thiếu | A, B, C, D |
 
 ## Quy trình thay đổi
 

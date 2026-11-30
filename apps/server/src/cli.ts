@@ -10,6 +10,7 @@ import { systemClock } from './ports/clock.js';
  *
  *   node dist/cli.js create-lecturer --username <tên đăng nhập> --full-name "<Họ tên>"
  *   node dist/cli.js reset-lecturer-password
+ *   node dist/cli.js create-operator --username <tên đăng nhập> --full-name "<Họ tên>"
  *
  * Mật khẩu KHÔNG truyền qua tham số (lộ trong lịch sử shell và danh sách tiến trình):
  * có bàn phím thì nhập ẩn hai lần; không có thì đọc dòng đầu của stdin.
@@ -20,6 +21,8 @@ export const USAGE = `Cách dùng:
       Tạo tài khoản giảng viên (hệ thống chỉ có một).
   reset-lecturer-password
       Đặt lại mật khẩu giảng viên và đăng xuất mọi phiên của giảng viên.
+  create-operator --username <tên đăng nhập> --full-name "<Họ tên>"
+      Tạo tài khoản vận hành chỉ dùng để xem dashboard giám sát.
 
 Mật khẩu nhập từ bàn phím (ẩn), hoặc dòng đầu của stdin khi chạy không có bàn phím.
 CSDL: biến DB_PATH, hoặc <DATA_DIR>/db/croc-classroom.sqlite (mặc định ./data).`;
@@ -76,6 +79,18 @@ export async function runCli(argv: readonly string[], io: CliIo, db: Db): Promis
         if (!accounts.service.hasLecturer()) throw new Error('Chưa có tài khoản giảng viên; dùng lệnh create-lecturer');
         await accounts.service.resetLecturerPassword(await askNewPassword(io));
         io.out('Đã đặt lại mật khẩu giảng viên; mọi phiên cũ đã bị đăng xuất.');
+        return 0;
+      }
+      case 'create-operator': {
+        const username = options['username'];
+        const fullName = options['full-name'];
+        if (!username || !fullName) throw new Error('Cần --username và --full-name');
+        const user = await accounts.service.createOperator({
+          username,
+          fullName,
+          password: await askNewPassword(io),
+        });
+        io.out(`Đã tạo tài khoản vận hành "${user.role === 'operator' ? user.username : ''}".`);
         return 0;
       }
       case undefined:

@@ -29,6 +29,8 @@ export const API_ERROR_CODES = [
   'CAPACITY_EXHAUSTED',
   'TICKET_STATE_INVALID',
   'SUBMISSION_SUPERSEDED',
+  'CRYPTO_KEY_MISSING',
+  'CRYPTO_KEY_CONFLICT',
 ] as const;
 
 export const ApiErrorCodeSchema = z.enum(API_ERROR_CODES);
@@ -55,6 +57,8 @@ export const ERROR_HTTP_STATUS: Record<ApiErrorCode, number> = {
   CAPACITY_EXHAUSTED: 503,
   TICKET_STATE_INVALID: 409,
   SUBMISSION_SUPERSEDED: 409,
+  CRYPTO_KEY_MISSING: 409,
+  CRYPTO_KEY_CONFLICT: 409,
 };
 
 /** Chi tiết lỗi kiểm tra dữ liệu: một mục cho mỗi trường sai. */
@@ -83,6 +87,9 @@ export const CLIENT_ERROR_CODES = [
   'BUSY',
   'FS_ERROR',
   'CANCELLED',
+  'KEY_STORE_UNAVAILABLE',
+  'KEY_FINGERPRINT_MISMATCH',
+  'ENCRYPTION_FAILED',
 ] as const;
 
 export const AppErrorCodeSchema = z.enum([...API_ERROR_CODES, ...CLIENT_ERROR_CODES]);

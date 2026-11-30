@@ -2,7 +2,7 @@
  * Mock `window.croc` chạy hoàn toàn trong bộ nhớ, không cần Electron, server hay croc.
  * Để A làm giao diện trước khi B xong main/preload. Chạy được trong trình duyệt (không dùng Node.js).
  *
- * Đây là MOCK: không chứng minh luồng thật hoạt động. Hành vi bám theo hợp đồng IPC v1 và fixture.
+ * Đây là MOCK: không chứng minh luồng thật hoạt động. Hành vi bám theo hợp đồng IPC hiện tại và fixture.
  */
 import type { AppErrorCode } from '../errors.js';
 import {
@@ -33,12 +33,13 @@ import {
   fixtureStudentAssignmentDetail,
   fixtureStudents,
   fixtureStudentUser,
+  fixtureOperatorUser,
   fixtureSubmissionRows,
 } from '../fixtures/index.js';
 
 export interface MockCrocApiOptions {
   /** Đăng nhập sẵn với vai trò này; bỏ trống = chưa đăng nhập. */
-  loggedInAs?: 'lecturer' | 'student';
+  loggedInAs?: 'lecturer' | 'student' | 'operator';
   /** Độ trễ mỗi lệnh invoke (ms). Mặc định 150. */
   latencyMs?: number;
   /** Khoảng cách giữa các sự kiện tiến trình truyền (ms). Mặc định 400. */
@@ -64,7 +65,9 @@ export function createMockCrocApi(options: MockCrocApiOptions = {}): MockCrocApi
   const outcome = options.transferOutcome ?? 'succeeded';
 
   let user: User | null =
-    options.loggedInAs === 'lecturer' ? fixtureLecturerUser : options.loggedInAs === 'student' ? fixtureStudentUser : null;
+    options.loggedInAs === 'lecturer' ? fixtureLecturerUser
+      : options.loggedInAs === 'student' ? fixtureStudentUser
+        : options.loggedInAs === 'operator' ? fixtureOperatorUser : null;
   let settings: AppSettings = {
     serverUrl: 'https://croc-classroom.example.test',
     workDir: '/home/sv/Documents/croc-classroom',
@@ -140,6 +143,8 @@ export function createMockCrocApi(options: MockCrocApiOptions = {}): MockCrocApi
           user = fixtureLecturerUser;
         } else if (credentials.role === 'student' && credentials.mssv === fixtureCredentials.student.mssv && credentials.password === fixtureCredentials.student.password) {
           user = fixtureStudentUser;
+        } else if (credentials.role === 'operator' && credentials.username === fixtureCredentials.operator.username && credentials.password === fixtureCredentials.operator.password) {
+          user = fixtureOperatorUser;
         } else {
           return fail('INVALID_CREDENTIALS', 'Sai tài khoản hoặc mật khẩu');
         }
@@ -158,6 +163,39 @@ export function createMockCrocApi(options: MockCrocApiOptions = {}): MockCrocApi
         user = null;
         emit('session', { reason: 'logged_out' });
         return ok(session());
+
+      case 'crypto.status':
+        return ok({ fingerprint: 'a'.repeat(64), recoveryRequired: false });
+      case 'crypto.exportRecovery':
+        return ok({ saved: true, phrase: 'mock-recovery-phrase-not-a-real-secret' });
+      case 'crypto.importRecovery':
+        return ok({ fingerprint: 'a'.repeat(64) });
+      case 'crypto.roster':
+        return requireRole('lecturer') ?? ok({
+          students: students
+            .filter((student) => student.activated && !student.disabled)
+            .map((student) => ({
+              userId: student.id,
+              mssv: student.mssv,
+              fullName: student.fullName,
+              fingerprint: 'b'.repeat(64),
+            })),
+        });
+
+      case 'operator.monitor': {
+        const denied = requireRole('operator');
+        if (denied) return denied;
+        return ok({
+          serverTime: new Date().toISOString(),
+          retentionDays: 7,
+          lecturers: [],
+          students: [],
+          activeTransfers: [],
+          history: [],
+          historyOffset: (data as { historyOffset?: number }).historyOffset ?? 0,
+          hasMoreHistory: false,
+        });
+      }
 
       case 'settings.get':
         return ok(settings);

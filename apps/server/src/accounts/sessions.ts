@@ -59,13 +59,21 @@ export class SessionService implements SessionResolver {
   }
 
   async resolve(token: string): Promise<SessionResolution> {
-    const row = this.db
+    const userRow = this.db
       .prepare(
         `SELECT s.id, s.user_id, s.expires_at, s.last_seen_at, u.role, u.disabled
          FROM sessions s JOIN users u ON u.id = s.user_id
          WHERE s.token_hash = ?`,
       )
       .get(hashSecret(token)) as SessionRow | undefined;
+    const row = userRow ?? (this.db
+      .prepare(
+        `SELECT s.id, s.operator_id AS user_id, s.expires_at, s.last_seen_at,
+                'operator' AS role, o.disabled
+         FROM operator_sessions s JOIN operator_accounts o ON o.id = s.operator_id
+         WHERE s.token_hash = ?`,
+      )
+      .get(hashSecret(token)) as SessionRow | undefined);
     if (!row) return { ok: false, code: 'UNAUTHENTICATED' };
 
     const now = this.clock.now().getTime();
@@ -76,25 +84,31 @@ export class SessionService implements SessionResolver {
     if (row.disabled) return { ok: false, code: 'ACCOUNT_DISABLED' };
 
     if (now - Date.parse(row.last_seen_at) >= TOUCH_INTERVAL_MS) {
-      this.db
-        .prepare('UPDATE sessions SET last_seen_at = ?, expires_at = ? WHERE id = ?')
-        .run(new Date(now).toISOString(), new Date(now + SESSION_TTL_MS).toISOString(), row.id);
+      const lastSeenAt = new Date(now).toISOString();
+      const expiresAt = new Date(now + SESSION_TTL_MS).toISOString();
+      if (userRow)
+        this.db.prepare('UPDATE sessions SET last_seen_at = ?, expires_at = ? WHERE id = ?').run(lastSeenAt, expiresAt, row.id);
+      else
+        this.db.prepare('UPDATE operator_sessions SET last_seen_at = ?, expires_at = ? WHERE id = ?').run(lastSeenAt, expiresAt, row.id);
     }
     return { ok: true, auth: { userId: row.user_id, role: row.role, sessionId: row.id } };
   }
 
   revoke(sessionId: string): void {
     this.db.prepare('DELETE FROM sessions WHERE id = ?').run(sessionId);
+    this.db.prepare('DELETE FROM operator_sessions WHERE id = ?').run(sessionId);
   }
 
   /** Đăng xuất bằng token: không có hoặc đã hết hạn thì bỏ qua. */
   revokeByToken(token: string): void {
     this.db.prepare('DELETE FROM sessions WHERE token_hash = ?').run(hashSecret(token));
+    this.db.prepare('DELETE FROM operator_sessions WHERE token_hash = ?').run(hashSecret(token));
   }
 
   /** Thu hồi mọi phiên của một người (vô hiệu hoá, kích hoạt lại, đổi mật khẩu GV). */
   revokeAllForUser(userId: string): void {
     this.db.prepare('DELETE FROM sessions WHERE user_id = ?').run(userId);
+    this.db.prepare('DELETE FROM operator_sessions WHERE operator_id = ?').run(userId);
     for (const listener of this.revokedListeners) listener(userId);
   }
 
@@ -109,6 +123,29 @@ export class SessionService implements SessionResolver {
 
   /** Xoá phiên đã hết hạn. Gọi khi khởi động server. */
   purgeExpired(): number {
-    return this.db.prepare('DELETE FROM sessions WHERE expires_at <= ?').run(this.clock.now().toISOString()).changes;
+    const now = this.clock.now().toISOString();
+    return this.db.prepare('DELETE FROM sessions WHERE expires_at <= ?').run(now).changes
+      + this.db.prepare('DELETE FROM operator_sessions WHERE expires_at <= ?').run(now).changes;
+  }
+
+  createOperator(userId: string, deviceName?: string): CreatedSession {
+    const now = this.clock.now();
+    const token = generateSessionToken();
+    const session = {
+      id: randomUUID(),
+      operator_id: userId,
+      token_hash: hashSecret(token),
+      device_name: deviceName ?? null,
+      created_at: now.toISOString(),
+      last_seen_at: now.toISOString(),
+      expires_at: new Date(now.getTime() + SESSION_TTL_MS).toISOString(),
+    };
+    this.db
+      .prepare(
+        `INSERT INTO operator_sessions (id, operator_id, token_hash, device_name, created_at, last_seen_at, expires_at)
+         VALUES (@id, @operator_id, @token_hash, @device_name, @created_at, @last_seen_at, @expires_at)`,
+      )
+      .run(session);
+    return { sessionId: session.id, token, expiresAt: session.expires_at };
   }
 }

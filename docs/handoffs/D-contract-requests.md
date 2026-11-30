@@ -195,3 +195,67 @@ worker D đã được triển khai hoặc tích hợp thật. Xem các mục c�
   bên nhận vào trước hỏng), `apps/server/test/distribution-ready.test.ts`,
   `apps/desktop/test/transfers.test.ts`, và chạy đầu–cuối qua VPS.
 - **Trạng thái review:** chờ B và D.
+
+## D-CR-e2ee — Mã hóa payload phía client (2026-11-30)
+
+- **Yêu cầu/chính sách được người dùng duyệt để triển khai:** server/VPS và relay
+  không thể giải mã file, tên/đường dẫn hoặc manifest plaintext. Server vẫn thấy
+  ciphertext, kích thước truyền tải, thời gian, tài khoản và metadata bài như
+  tiêu đề/mô tả. Người nhận hợp lệ vẫn có thể sao chép plaintext.
+- Khóa riêng chỉ ở desktop, lưu bằng Electron `safeStorage`; recovery backup được
+  mã hóa với cụm entropy cao do client tạo. Không gửi private key hoặc cụm này lên
+  server. Key không được tự thay thế sau đăng ký.
+- Trust chống tráo public key dùng xác minh fingerprint ngoài băng: SV xác minh
+  fingerprint GV khi tham gia; GV xác minh fingerprint từng SV đã kích hoạt trước
+  khi giao đề. SV kích hoạt sau lúc phát hành không được tham gia vì không có
+  wrapped key. Server vẫn không thể ngăn từ chối/xóa/trì hoãn ciphertext.
+- **Đã triển khai trong working tree:**
+  - Shared contract v2 thêm public-key endpoints, encrypted payload descriptor,
+    wrapped recipient keys và `encryption` ở các DTO/create/submit/collect. `CROCPAY1`
+    là gói AES-256-GCM streaming; descriptor ký Ed25519; data key bọc từng người
+    nhận bằng X25519 + HKDF-SHA256. Server kiểm tra chữ ký, fingerprint và roster,
+    chỉ lưu manifest ciphertext.
+  - Migration thêm public-key table và descriptor JSON. Bản ghi cũ có descriptor
+    null được giữ ở chế độ legacy/plaintext; không tự chuyển đổi hoặc tuyên bố đã
+    mã hóa. Yêu cầu tạo/nộp mới qua client yêu cầu descriptor mã hóa.
+  - Desktop khởi tạo/đăng ký khóa, lưu riêng tư qua `safeStorage`, backup/restore,
+    giao diện pin fingerprint, mã hóa trước upload/nộp, giải mã sau nhận/thu.
+    Cache seeder chỉ giữ gói ciphertext; bản làm/thu mới được ghi plaintext sau
+    khi giải mã và xác minh.
+  - Server từ chối join của tài khoản không có wrapped key trong descriptor bài.
+    Client kiểm giới hạn số file/dung lượng plaintext trước mã hóa; server kiểm
+    giới hạn gói ciphertext.
+- **Kiểm chứng trong môi trường hiện tại:** typecheck và test mục tiêu chạy dưới
+  Node 24.11.1; gồm round-trip, tamper/wrong-key, chữ ký/fingerprint, late
+  activation, server limits, worker callback metadata và transfer loopback.
+
+## D-CR-operator-monitoring — Tài khoản vận hành và dashboard giám sát
+
+- **Yêu cầu người dùng:** dashboard trong desktop app, dành cho tài khoản vận hành
+  riêng; xem tài khoản giảng viên/sinh viên, phiên đang hoạt động và lịch sử 7 ngày.
+- **Thay đổi đề xuất trong working tree (contract v3):** role `operator` đăng nhập
+  riêng và lưu session ở bảng riêng; `GET /operator/me` khôi phục session,
+  `GET /operator/monitor` chỉ cho operator; IPC `operator.monitor` đưa dữ liệu
+  sang renderer. Operator không được gọi API lớp học (`auth: 'any'`).
+- Migration 5 thêm `operator_accounts`, `operator_sessions`, `transfer_audit`.
+  Audit ghi metadata phiên, trạng thái, tuyến, thời gian/byte, tài khoản hai đầu
+  và IP server quan sát cùng provenance. Retention 7 ngày; không lưu tên file,
+  nội dung, Croc code hay relay secret. Không khẳng định IP quan sát HTTP/WS là
+  IP peer Croc qua relay. Peer không có byte đo server dùng manifest và đánh dấu
+  tốc độ trung bình là ước tính.
+- **Bên ảnh hưởng:** C quản lý shared contract, schema và tài khoản/API; B quản lý
+  desktop main/IPC; A review IPC và renderer; D ghi audit từ distribution/worker.
+- **Tương thích/migration:** migration cộng dồn, giữ nguyên tài khoản giảng viên/
+  sinh viên; API/IPC mới additive nhưng version được nâng v2 → v3 do thêm role
+  và contract mới. Cần build đồng thời server và desktop v3; CLI tạo operator.
+- **Kiểm chứng:** test đăng nhập/quyền tách biệt, IP provenance, audit khi transfer
+  loopback kết thúc, ước tính peer, phân trang và pruning quá 7 ngày; còn cần review
+  vai trò và tích hợp trên server/VPS thật.
+  Chưa chạy `npm run check` toàn workspace hoặc E2E đa máy/qua VPS; mock không
+  chứng minh ứng dụng production đã tích hợp. Xem kết quả ở bàn giao A/B/C/D.
+- **Giới hạn còn lại:** tiêu đề/mô tả vẫn plaintext; cần yêu cầu riêng nếu muốn mã
+  hóa metadata đó. Payload trước khi nâng cấp vẫn plaintext. Chưa kiểm chứng
+  backup của hệ điều hành/VPS hoặc truyền croc production với dữ liệu E2EE.
+- **Review hợp đồng:** người dùng đã duyệt chính sách triển khai; review của C/B/D
+  đối với contract v2 và A đối với UX vẫn cần ghi nhận trước khi tích hợp nhánh
+  nhóm. Không coi việc code hay test cục bộ là review của các vai trò.

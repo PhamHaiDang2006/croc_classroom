@@ -25,7 +25,9 @@ export async function loadApi(): Promise<{
             ? undefined
             : role === "student"
               ? "student"
-              : "lecturer",
+              : role === "operator"
+                ? "operator"
+                : "lecturer",
       }),
       demo: true,
     };

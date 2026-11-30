@@ -27,6 +27,20 @@ describe('parseArgs', () => {
 });
 
 describe('lệnh CLI', () => {
+  it('create-operator tạo tài khoản vận hành trong bảng riêng', async () => {
+    const db = testDb();
+    const io = fakeIo(['mat-khau-op-1', 'mat-khau-op-1']);
+    expect(await runCli([
+      'create-operator', '--username', 'vanhanh', '--full-name', 'Quản trị vận hành',
+    ], io, db)).toBe(0);
+    expect(io.output[0]).toMatch(/vanhanh/);
+    expect(db.prepare('SELECT username, full_name FROM operator_accounts').get()).toEqual({
+      username: 'vanhanh',
+      full_name: 'Quản trị vận hành',
+    });
+    expect(db.prepare('SELECT COUNT(*) AS n FROM users').get()).toEqual({ n: 0 });
+  });
+
   it('create-lecturer tạo đúng một GV; lần hai báo lỗi', async () => {
     const db = testDb();
     const io = fakeIo(['mat-khau-gv-1', 'mat-khau-gv-1']);

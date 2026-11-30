@@ -29,6 +29,7 @@ export const fixtureIds = {
 export const fixtureCredentials = {
   lecturer: { username: 'giangvien', password: 'matkhau-gv-123' },
   student: { mssv: '20210001', password: 'matkhau-sv-123' },
+  operator: { username: 'vanhanh', password: 'matkhau-op-123' },
   activationCode: 'ABCD-EFGH-JKMN',
   codePhrase: 'sao-mai-xanh-042',
 } as const;
@@ -52,6 +53,13 @@ export const fixtureStudentUser: User = {
   classLabel: 'CNTT-K66',
 };
 
+export const fixtureOperatorUser: User = {
+  id: '00000000-0000-4000-8000-000000000004',
+  role: 'operator',
+  username: fixtureCredentials.operator.username,
+  fullName: 'Quản trị vận hành',
+};
+
 export const fixtureStudents: Student[] = [
   {
     id: fixtureIds.studentAn,
@@ -62,6 +70,7 @@ export const fixtureStudents: Student[] = [
     disabled: false,
     activationExpiresAt: null,
     createdAt: '2026-11-10T02:00:00.000Z',
+    encryptionKeyFingerprint: null,
   },
   {
     id: fixtureIds.studentBinh,
@@ -72,6 +81,7 @@ export const fixtureStudents: Student[] = [
     disabled: false,
     activationExpiresAt: '2026-11-24T02:00:00.000Z',
     createdAt: '2026-11-10T02:00:00.000Z',
+    encryptionKeyFingerprint: null,
   },
   {
     id: fixtureIds.studentChi,
@@ -82,6 +92,7 @@ export const fixtureStudents: Student[] = [
     disabled: true,
     activationExpiresAt: null,
     createdAt: '2026-11-10T02:00:00.000Z',
+    encryptionKeyFingerprint: null,
   },
 ];
 
@@ -139,6 +150,7 @@ export const fixtureLecturerAssignmentUploading: LecturerAssignment = {
 export const fixtureLecturerAssignmentDetail: LecturerAssignmentDetail = {
   ...fixtureLecturerAssignment,
   manifest: fixtureManifest,
+  encryption: null,
 };
 
 export const fixtureReceipt: Receipt = {
@@ -163,6 +175,7 @@ export const fixtureStudentAssignmentDetail: StudentAssignmentDetail = {
   receivedAt: '2026-11-17T08:01:00.000Z',
   latestReceipt: fixtureReceipt,
   manifest: fixtureManifest,
+  encryption: null,
 };
 
 export const fixtureIssuedTicket: IssuedTicket = {

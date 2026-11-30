@@ -10,12 +10,16 @@ import { createSubmissions } from './submissions/index.js';
 import type { TicketIssuer } from './ports/transfers.js';
 import { FakeTicketIssuer } from './testing/fake-ticket-issuer.js';
 import { Distribution } from './distribution/service.js';
+import { monitoringRoutes } from './monitoring/routes.js';
+import { MonitoringService } from './monitoring/service.js';
 
 async function main(): Promise<void> {
   const config = loadConfig();
   const db = openDatabase(config.dbPath);
   const applied = migrate(db);
   const clock = systemClock;
+  const monitoring = new MonitoringService(db);
+  monitoring.start();
 
   const fakeTransfers = config.devFakeTransfers ? new FakeTicketIssuer(clock, db) : undefined;
   const distribution = fakeTransfers ? undefined : new Distribution(db, config);
@@ -34,7 +38,13 @@ async function main(): Promise<void> {
     db,
     clock,
     sessions: accounts.sessions,
-    modules: [accounts.routes, assignments.routes, submissions.routes, ...(distribution ? [distribution.routes] : [])],
+    modules: [
+      accounts.routes,
+      assignments.routes,
+      submissions.routes,
+      ...(distribution ? [distribution.routes] : []),
+      monitoringRoutes(monitoring),
+    ],
   });
   if (applied.length > 0) app.log.info({ applied }, 'Đã áp dụng migration');
   if (purged > 0) app.log.info({ purged }, 'Đã xoá phiên hết hạn');
@@ -54,6 +64,7 @@ async function main(): Promise<void> {
     closing = true;
     app.log.info({ signal }, 'Đang tắt server');
     unsubscribe();
+    monitoring.close();
     await distribution?.close();
     await app.close();
     db.close();

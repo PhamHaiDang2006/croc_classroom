@@ -21,10 +21,22 @@ import type { IssuedTicket, Manifest, Receipt } from '@croc-classroom/shared';
  */
 export interface TicketIssuer {
   /** gv_tai_len: VPS mở croc nhận vào thư mục tạm; trả vé cho GV gửi đề. */
-  openUpload(request: { assignmentId: string; lecturerId: string; manifest: Manifest; totalBytes: number }): Promise<IssuedTicket>;
+  openUpload(request: {
+    assignmentId: string;
+    lecturerId: string;
+    manifest: Manifest;
+    totalBytes: number;
+    senderObservedIp?: string;
+  }): Promise<IssuedTicket>;
 
   /** nop_bai: VPS mở croc nhận bài nộp. D giữ `manifest` để xác minh và trả lại trong onSubmissionStored. */
-  openSubmission(request: { assignmentId: string; studentId: string; manifest: Manifest; totalBytes: number }): Promise<IssuedTicket>;
+  openSubmission(request: {
+    assignmentId: string;
+    studentId: string;
+    manifest: Manifest;
+    totalBytes: number;
+    senderObservedIp?: string;
+  }): Promise<IssuedTicket>;
 
   /**
    * gv_thu_bai: VPS gửi đúng phiên bản `submissionId` từ `storageRef`. File của phiên bản đang được
@@ -38,6 +50,7 @@ export interface TicketIssuer {
     storageRef: string;
     manifest: Manifest;
     totalBytes: number;
+    receiverObservedIp?: string;
   }): Promise<IssuedTicket>;
 
   /** Xoá bài: huỷ mọi vé chưa kết thúc, báo seeder ngừng chia sẻ, xoá file đề và bài nộp trên VPS. */

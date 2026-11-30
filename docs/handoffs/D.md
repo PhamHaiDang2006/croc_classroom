@@ -7,9 +7,9 @@
 
 - D đã đối chiếu lifecycle C–D sau bản sửa tích hợp và ghi các nguyên tắc đồng ý,
   trách nhiệm worker cùng vấn đề còn mở trong `D-contract-requests.md`. Đây chỉ là
-  review phía D, không thay phê duyệt B/C; hợp đồng v1 vẫn chờ nhóm chốt.
-- Upload commit, lock theo bài, dấu xoá bền vững và GC đã có ở phía C. Worker D,
-  phục hồi sau restart, xử lý WS/queue và kiểm thử tích hợp thật vẫn chưa có.
+  review phía D, không thay phê duyệt B/C; các thay đổi v2/v3 vẫn chờ review nhóm.
+- Distribution và CrocEngine-backed worker đã có implementation trong source.
+  Restart recovery, WS/queue production và kiểm thử VPS thật vẫn cần xác nhận.
 - Dockerfile server đã có; thông tin thiếu Dockerfile ở baseline bên dưới không
   còn hiện hành. Chưa xác nhận deploy container hoặc VPS trong lượt review này.
 - `npm test -- apps/server/test/transfer-lifecycle.test.ts packages/shared/test/contracts.test.ts --testTimeout=30000`
@@ -19,7 +19,7 @@
 
 - Mốc: M0 — review v1, deploy scaffold và chuẩn bị kiểm thử
 - Branch / commit hoặc PR: `D_role`, dựa trên merge `8ece671`; thay đổi mới chưa commit
-- Phiên bản hợp đồng đang sử dụng: v1 đề xuất của C, chưa được các bên review/chốt
+- Phiên bản hợp đồng đang sử dụng: v3 trong working tree, review A/B/C/D còn chờ
 
 ## Đã làm
 
@@ -28,7 +28,8 @@
 - Cập nhật tài liệu deploy, kịch bản kiểm thử vé/worker và test cấu hình Compose.
 - Review đề xuất v1 và ghi các vấn đề cần C/B thống nhất vào `D-contract-requests.md`:
   callback upload cũ, giữ phiên bản khi thu, xoá bài, reconnect và chính sách relay.
-- Chưa code distribution/worker vì hợp đồng cần review; chưa có engine croc thật của B.
+- Ghi chú “chưa code distribution/worker” ở baseline cũ đã lỗi thời; implementation
+  hiện có nhưng chưa thay thế việc review hợp đồng hoặc kiểm thử VPS thật.
 
 ## Giao tiếp
 
@@ -65,12 +66,12 @@ Không đưa `.env` hoặc bí mật thật vào repository.
 
 ## Còn thiếu / đang bị chặn
 
-- `distribution` và `vps-worker` chưa thể triển khai phụ thuộc: v1 có định nghĩa
-  nhưng chưa được review; race upload, thu/xoá và chính sách relay còn chờ C/B.
-- Deploy chưa thể khởi động: `apps/server/Dockerfile` chưa tồn tại, Docker daemon
-  máy hiện tại không hoạt động.
-- Chưa có VPS/mạng trường để kiểm tra cổng, tải, backup/restore hoặc truyền LAN thật.
-- Chưa có client/engine thật và test E2E để chạy các kịch bản của ứng dụng.
+- Distribution, CrocEngine worker và PayloadStore đã có implementation trong source;
+  chưa có kiểm thử server/app end-to-end qua VPS, mạng trường, backup/restore hoặc LAN thật.
+- Dockerfile đã có, nhưng Docker daemon máy hiện tại không hoạt động nên chưa build/chạy
+  container hoặc xác nhận deploy.
+- Restart recovery, load, seeder/queue đa client và các tình huống relay production vẫn cần
+  kiểm chứng trong môi trường thật.
 - `npm install` báo 11 high trong dependency audit; chưa phân tích chi tiết, cần C
   xem xét theo quy trình quản lý dependency; không tự chạy `npm audit fix`.
 
@@ -80,3 +81,26 @@ Không đưa `.env` hoặc bí mật thật vào repository.
   ticket/worker và cung cấp server Dockerfile cùng quyền ghi volume.
 - B: review croc-engine lifecycle, mã croc, hủy/timeout và WS reconnect/correlation.
 - C/B/D: chốt chính sách sai hash trước khi triển khai ban/blacklist.
+
+## Cập nhật D-CR-e2ee
+
+- D-CR-e2ee đã được người dùng duyệt; server contract hiện nhận encrypted
+  descriptors và test phân phối/callback kiểm tra dữ liệu ciphertext.
+- Chưa có thay đổi production trong `distribution/`, `vps-worker/` hoặc deploy để
+  chứng minh worker/VPS chỉ lưu ciphertext. E2E qua VPS, kiểm tra backup và
+  multi-client vẫn chưa chạy.
+- Review D về cách worker xử lý opaque payload và xác nhận giới hạn kiểm chứng
+  production còn cần được ghi nhận trong `docs/contracts.md`.
+
+## Dashboard operator (contract v3)
+
+- Distribution tạo audit nguyên tử cùng ticket, chụp danh tính và IP HTTP/WS đúng
+  provenance, ghi mốc bắt đầu/kết thúc, progress CrocEngine và trạng thái cuối.
+- VPS truyền đo byte từ CrocEngine; peer dùng dung lượng manifest, được API đánh
+  dấu để UI hiển thị tốc độ là ước tính. Không lưu tên file/nội dung/Croc code.
+- Test loopback kiểm tra audit sau upload thật qua engine loopback; test API kiểm
+  retention 7 ngày. Peer/LAN, VPS và multi-client production chưa được kiểm tra.
+- Với Node 24.11.1: typecheck/build và toàn bộ test tuần tự đạt (323 passed, 1
+  skipped); test relay Croc thất bại một lần khi chạy song song nhưng chạy riêng
+  đạt. ESLint trên các file dashboard đạt; full lint còn lỗi có sẵn tại
+  `apps/server/src/crypto.ts:55` (ngoài phạm vi dashboard).

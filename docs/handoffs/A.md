@@ -69,3 +69,21 @@
 `@croc-classroom/shared/mocks` khi B chưa có main/preload. Không gọi Node hoặc
 backend trực tiếp từ renderer. Backend có thể dùng chế độ vé giả để thử UI cục bộ,
 nhưng không coi biên nhận giả là đã nhận file thật và không bật chế độ này trên VPS.
+
+## Cập nhật D-CR-e2ee
+
+- Renderer đã có luồng nhập/xác minh fingerprint giảng viên, xác minh fingerprint
+  roster sinh viên và điều khiển backup/restore recovery. Mock IPC theo contract
+  mới được cập nhật.
+- Typecheck và test mục tiêu của thay đổi E2EE đạt; các test mock chỉ xác nhận giao
+  diện/IPC, không chứng minh luồng crypto hay tích hợp production.
+- Review A về UX/IPC contract v2 vẫn cần được ghi nhận trong `docs/contracts.md`.
+
+## Dashboard operator (contract v3)
+
+- Renderer có trang theo dõi tài khoản giảng viên/sinh viên, phiên đang chạy và
+  lịch sử phân trang; tự làm mới mỗi 5 giây, hỗ trợ màn hình nhỏ bằng bảng cuộn.
+- IP được gắn nguồn HTTP/WS và chú thích không đại diện cho IP peer Croc qua relay;
+  tốc độ dựa trên manifest được đánh dấu ước tính. Không hiển thị tên file hay nội dung.
+- Mock IPC hỗ trợ đăng nhập operator để xem giao diện, nhưng dữ liệu mock không
+  chứng minh API hoặc truyền file thật. Cần review IPC/UI của A và kiểm tra trên app đóng gói.

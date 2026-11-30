@@ -25,7 +25,7 @@ trước khi phần phụ thuộc được triển khai song song.
 | [AGENTS.md](AGENTS.md) | Quy tắc AI phải đọc, phạm vi sửa và tiêu chí bàn giao |
 | [Phân công và mốc tích hợp](docs/team-plan.md) | Vai trò 4 người, file chung, phụ thuộc và quy trình PR |
 | [Prompt cho từng người](docs/ai-prompts.md) | Prompt bootstrap M0, prompt chung, A/B/C/D và kiểm tra tích hợp |
-| [Hợp đồng giao tiếp](docs/contracts.md) | Vị trí định nghĩa hợp đồng v1, quy tắc ngữ nghĩa, trạng thái review |
+| [Hợp đồng giao tiếp](docs/contracts.md) | Vị trí định nghĩa hợp đồng v3, quy tắc ngữ nghĩa, trạng thái review |
 | [Quyết định và vấn đề mở](docs/decisions.md) | Những điểm cần nhóm thống nhất |
 | [Mẫu bàn giao](docs/handoffs/README.md) | Cách báo kết quả và đề nghị đổi hợp đồng |
 | [Checklist tích hợp](docs/integration-checklist.md) | Điều kiện nghiệm thu theo từng mốc |
@@ -52,8 +52,12 @@ Chạy server ở máy (cần build trước):
 cp apps/server/.env.example apps/server/.env   # sửa RELAY_ADDRESS, RELAY_PASS
 npm run build
 npm run cli -w @croc-classroom/server -- create-lecturer --username giangvien --full-name "Nguyễn Văn Giảng"
+npm run cli -w @croc-classroom/server -- create-operator --username vanhanh --full-name "Quản trị vận hành"
 npm start -w @croc-classroom/server
 ```
+
+`create-operator` tạo tài khoản riêng chỉ xem dashboard giám sát trong desktop app. Nhập mật khẩu
+theo prompt ẩn; không truyền mật khẩu qua tham số dòng lệnh.
 
 Server tạo `apps/server/data/db/croc-classroom.sqlite` và áp dụng migration khi khởi động;
 `GET /health` trả trạng thái. Đã có: tài khoản (đăng nhập, kích hoạt, nhập CSV, quản lý SV), `/me`,

@@ -165,6 +165,30 @@ thay đổi các yêu cầu đã chốt ở đó.
   không ghi log đầu ra croc (đầu ra thường cũng in mật khẩu relay đầy đủ trong hướng dẫn nhận).
 - Chi tiết hợp đồng: `docs/handoffs/D-contract-requests.md`, mục D-CR-ready.
 
+### D-012 — Mã hóa payload đầu-cuối
+
+- 2026-11-30 · Người dùng duyệt chính sách và giao triển khai theo D-CR-e2ee.
+  Đây là duyệt chính sách của người dùng, không thay cho review hợp đồng của A/B/C/D.
+- Chọn mã hóa nội dung, tên/đường dẫn và manifest ở client; server lưu ciphertext cùng
+  descriptor và wrapped key. Public key được xác minh bằng fingerprint ngoài băng;
+  private key và recovery material không rời client.
+- Payload cũ giữ nguyên plaintext và được nhận diện bằng descriptor null. Tiêu đề/mô tả
+  bài vẫn server-visible; mã hóa metadata này cần quyết định riêng.
+- Implementation hiện có trong working tree; contract v2/v3 và tích hợp production vẫn cần
+  review/checklist theo `docs/contracts.md` và `docs/handoffs/D-contract-requests.md`.
+
+### D-013 — Dashboard giám sát tài khoản vận hành
+
+- Người dùng chọn: tài khoản vận hành riêng, dashboard nằm trong desktop app, hiển thị phiên trực tiếp
+  và lịch sử 7 ngày; chỉ lưu IP server thực sự quan sát được và ghi rõ nguồn.
+- Operator có bảng tài khoản/session riêng, không dùng chung tài khoản lớp học và không được gọi API
+  nghiệp vụ lớp. Tạo operator qua CLI để tránh mở đăng ký quản trị công khai.
+- Audit lưu metadata phiên (vai trò/tài khoản hai đầu, bài, trạng thái, tuyến, thời gian, byte và IP
+  có provenance); không lưu tên file, nội dung, Croc code hay bí mật relay. IP HTTP/WS không đại diện
+  cho IP peer Croc qua relay. Tốc độ từ manifest được đánh dấu ước tính.
+- Hợp đồng v3, migration 5 và API/IPC liên quan đang có trong working tree; review của A/B/C/D và
+  kiểm chứng triển khai thật vẫn cần thực hiện. Xem D-CR-operator-monitoring trong handoff D.
+
 ## Mẫu ghi một quyết định
 
 - Mã / ngày / trạng thái: đề xuất, đã thống nhất hoặc thay thế.

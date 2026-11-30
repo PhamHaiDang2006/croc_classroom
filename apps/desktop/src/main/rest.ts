@@ -5,6 +5,7 @@ import {
   type AppErrorCode,
   type EndpointResponse,
   type EndpointRequestBody,
+  type EndpointQuery,
 } from '@croc-classroom/shared';
 
 export class ClientError extends Error {
@@ -45,14 +46,20 @@ export class RestClient {
     key: K,
     id?: string,
     input?: EndpointRequestBody<Endpoints[K]>,
+    query?: EndpointQuery<Endpoints[K]>,
   ): Promise<EndpointResponse<Endpoints[K]>> {
     const endpoint = endpoints[key];
     const body = endpoint.body?.parse(input);
+    const parsedQuery = endpoint.query?.parse(query);
+    const url = new URL(this.origin + buildPath(endpoint.path, id ? { id } : {}));
+    if (parsedQuery && typeof parsedQuery === 'object')
+      for (const [name, value] of Object.entries(parsedQuery))
+        if (value !== undefined) url.searchParams.set(name, String(value));
     const headers = new Headers();
     if (this.token) headers.set('Authorization', 'Bearer ' + this.token);
     if (body !== undefined) headers.set('Content-Type', 'application/json');
     const timeout = AbortSignal.timeout(20000);
-    const response = await fetch(this.origin + buildPath(endpoint.path, id ? { id } : {}), {
+    const response = await fetch(url, {
       method: endpoint.method,
       headers,
       redirect: 'error',

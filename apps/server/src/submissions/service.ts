@@ -1,12 +1,15 @@
 import { randomUUID } from 'node:crypto';
 import {
+  canonicalJson,
   checkManifestLimits,
+  EncryptedPayloadSchema,
   ManifestSchema,
   manifestTotalSize,
   type CollectTicket,
   type IssuedTicket,
   type Limits,
   type Manifest,
+  type EncryptedPayload,
   type Receipt,
   type SubmissionRow as SubmissionRowDto,
 } from '@croc-classroom/shared';
@@ -17,6 +20,7 @@ import type { Clock } from '../ports/clock.js';
 import type { SubmissionCommitResult, TicketIssuer, TransferOutcomeHandler } from '../ports/transfers.js';
 import { latestReceipt, toReceipt, type SubmissionRow } from './queries.js';
 import { assignmentAvailable, requireAvailableAssignment, withAssignmentLock } from '../ports/assignment-lifecycle.js';
+import { assertEncryptedPayload } from '../crypto.js';
 
 export interface SubmissionsServiceDeps {
   db: Db;
@@ -43,6 +47,7 @@ interface TicketRow {
   status: string;
   submission_id: string | null;
   expires_at: string;
+  encryption_json: string | null;
 }
 
 export class SubmissionsService implements SubmissionOutcomes {
@@ -55,11 +60,19 @@ export class SubmissionsService implements SubmissionOutcomes {
   // ------------------------------------------------------------ sinh viên
 
   /** Xin vé nộp bài (system-design mục 7.5). Biên nhận có khi worker xác minh xong (onSubmissionStored). */
-  async submit(studentId: string, assignmentId: string, manifest: Manifest): Promise<{ ticket: IssuedTicket }> {
+  async submit(
+    studentId: string,
+    assignmentId: string,
+    encryption: EncryptedPayload,
+    senderObservedIp?: string,
+  ): Promise<{ ticket: IssuedTicket }> {
     return withAssignmentLock(this.db, assignmentId, async () => {
       requireAvailableAssignment(this.db, assignmentId);
       this.requireAssignment(assignmentId);
       if (!this.isParticipant(assignmentId, studentId)) throw appError('NOT_PARTICIPANT');
+      const manifest = encryption.ciphertextManifest;
+      const lecturer = this.db.prepare("SELECT id FROM users WHERE role = 'lecturer'").get() as { id: string } | undefined;
+      if (!lecturer) throw appError('INTERNAL');
 
       const problems = checkManifestLimits(manifest, {
         maxFiles: this.deps.limits.maxManifestFiles,
@@ -69,13 +82,16 @@ export class SubmissionsService implements SubmissionOutcomes {
       if (tooLarge) throw appError('PAYLOAD_TOO_LARGE', tooLarge.message);
       const tooMany = problems.find((p) => p.code === 'too_many_files');
       if (tooMany) throw appError('MANIFEST_INVALID', tooMany.message);
+      assertEncryptedPayload(this.db, encryption, studentId, [lecturer.id]);
 
       const ticket = await this.deps.tickets.openSubmission({
         assignmentId,
         studentId,
         manifest,
         totalBytes: manifestTotalSize(manifest),
+        senderObservedIp,
       });
+      this.db.prepare('UPDATE tickets SET encryption_json = ? WHERE id = ?').run(JSON.stringify(encryption), ticket.ticketId);
       return { ticket };
     });
   }
@@ -125,7 +141,7 @@ export class SubmissionsService implements SubmissionOutcomes {
   }
 
   /** Mở vé gv_thu_bai cho đúng phiên bản `submissionId`; phiên bản đã bị thay → SUBMISSION_SUPERSEDED. */
-  async collect(lecturerId: string, submissionId: string): Promise<CollectTicket> {
+  async collect(lecturerId: string, submissionId: string, receiverObservedIp?: string): Promise<CollectTicket> {
     const ref = this.db.prepare('SELECT assignment_id FROM submissions WHERE id = ?').get(submissionId) as { assignment_id: string } | undefined;
     if (!ref) throw appError('NOT_FOUND');
     return withAssignmentLock(this.db, ref.assignment_id, async () => {
@@ -136,6 +152,7 @@ export class SubmissionsService implements SubmissionOutcomes {
       if (latest.id !== row.id || !row.storage_ref) throw appError('SUBMISSION_SUPERSEDED');
 
       const manifest = ManifestSchema.parse(JSON.parse(row.manifest_json));
+      const encryption = parseEncryption(row.encryption_json);
       const ticket = await this.deps.tickets.openCollect({
         assignmentId: row.assignment_id,
         submissionId: row.id,
@@ -143,6 +160,7 @@ export class SubmissionsService implements SubmissionOutcomes {
         storageRef: row.storage_ref,
         manifest,
         totalBytes: row.total_size,
+        receiverObservedIp,
       });
       const student = this.db
         .prepare('SELECT id, mssv, full_name, class_label FROM users WHERE id = ?')
@@ -156,6 +174,7 @@ export class SubmissionsService implements SubmissionOutcomes {
           version: row.version,
           manifest,
           manifestHash: row.manifest_hash,
+          encryption,
         },
       };
     });
@@ -180,6 +199,13 @@ export class SubmissionsService implements SubmissionOutcomes {
         ticket.assignment_id === event.assignmentId &&
         ticket.sender_user_id === event.studentId;
       if (!matches) return { accepted: false, reason: 'ticket_not_active' };
+
+      if (ticket.encryption_json !== null) {
+        const encryption = parseEncryption(ticket.encryption_json);
+        if (!encryption || canonicalJson(encryption.ciphertextManifest) !== canonicalJson(event.manifest)) {
+          return { accepted: false, reason: 'ticket_not_active' };
+        }
+      }
 
       // Gọi lặp sau khi đã commit: trả lại đúng biên nhận, không tạo phiên bản mới.
       if (ticket.status === 'xong' && ticket.submission_id) {
@@ -213,6 +239,7 @@ export class SubmissionsService implements SubmissionOutcomes {
         total_size: manifestTotalSize(event.manifest),
         file_count: event.manifest.files.length,
         manifest_json: JSON.stringify(event.manifest),
+        encryption_json: ticket.encryption_json,
         manifest_hash: manifestHash(event.manifest),
         storage_ref: event.storageRef,
         collected_at: null,
@@ -228,9 +255,9 @@ export class SubmissionsService implements SubmissionOutcomes {
       this.db
         .prepare(
           `INSERT INTO submissions (id, assignment_id, student_id, version, received_at, is_late, total_size, file_count,
-             manifest_json, manifest_hash, storage_ref, collected_at)
+             manifest_json, manifest_hash, storage_ref, collected_at, encryption_json)
            VALUES (@id, @assignment_id, @student_id, @version, @received_at, @is_late, @total_size, @file_count,
-             @manifest_json, @manifest_hash, @storage_ref, @collected_at)`,
+             @manifest_json, @manifest_hash, @storage_ref, @collected_at, @encryption_json)`,
         )
         .run(row);
       this.db
@@ -276,4 +303,8 @@ export class SubmissionsService implements SubmissionOutcomes {
       .prepare('SELECT * FROM submissions WHERE assignment_id = ? AND student_id = ? ORDER BY version DESC LIMIT 1')
       .get(assignmentId, studentId) as SubmissionRow | undefined;
   }
+}
+
+function parseEncryption(json: string | null) {
+  return json === null ? null : EncryptedPayloadSchema.parse(JSON.parse(json));
 }

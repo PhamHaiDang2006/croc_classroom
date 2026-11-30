@@ -20,6 +20,24 @@ function waitForPhase(api: ReturnType<typeof createMockCrocApi>, operationId: st
 }
 
 describe('mock IPC (MOCK — không chứng minh luồng thật)', () => {
+  it('đăng nhập vận hành và chỉ cấp mock dữ liệu giám sát cho operator', async () => {
+    const api = createMockCrocApi(fast);
+    const login = await api.invoke('session.login', {
+      serverUrl: 'https://x.test',
+      credentials: { role: 'operator', ...fixtureCredentials.operator },
+    });
+    expect(login.ok && login.data.user?.role).toBe('operator');
+    const monitor = await api.invoke('operator.monitor', { historyOffset: 25 });
+    expect(monitor).toMatchObject({
+      ok: true,
+      data: { retentionDays: 7, historyOffset: 25, activeTransfers: [], history: [] },
+    });
+
+    await api.invoke('session.logout');
+    const denied = await api.invoke('operator.monitor', {});
+    expect(denied).toMatchObject({ ok: false, error: { code: 'NOT_LOGGED_IN' } });
+  });
+
   it('đăng nhập SV bằng thông tin fixture, sai mật khẩu thì báo lỗi', async () => {
     const api = createMockCrocApi(fast);
     const bad = await api.invoke('session.login', {
@@ -37,14 +55,17 @@ describe('mock IPC (MOCK — không chứng minh luồng thật)', () => {
 
   it('kiểm tra đầu vào như main process', async () => {
     const api = createMockCrocApi({ ...fast, loggedInAs: 'student' });
-    const result = await api.invoke('student.join', { codePhrase: 'khong hop le' });
+    const result = await api.invoke('student.join', { codePhrase: 'khong hop le', expectedFingerprint: 'a'.repeat(64) });
     expect(result.ok).toBe(false);
     expect(!result.ok && result.error.code).toBe('INVALID_INPUT');
   });
 
   it('SV vào bài, nhận đề, nộp bài và có biên nhận', async () => {
     const api = createMockCrocApi({ ...fast, loggedInAs: 'student' });
-    const joined = await api.invoke('student.join', { codePhrase: fixtureCredentials.codePhrase.toUpperCase() });
+    const joined = await api.invoke('student.join', {
+      codePhrase: fixtureCredentials.codePhrase.toUpperCase(),
+      expectedFingerprint: 'a'.repeat(64),
+    });
     expect(joined.ok).toBe(true);
 
     const fetch = await api.invoke('student.fetch', { assignmentId: fixtureIds.assignmentPublished });

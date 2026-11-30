@@ -182,6 +182,18 @@ progress { width: 100%; height: 8px; margin-top: 12px; accent-color: var(--fores
 .settings > label { margin: 20px 0 0; max-width: 260px; }
 .checkbox { display: flex; flex-direction: row; align-items: center; white-space: nowrap; }
 .checkbox input { width: 20px; min-height: 20px; accent-color: var(--forest); }
+.monitor-summary { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; }
+.monitor-summary .surface { display: grid; gap: 8px; padding: 20px; }
+.monitor-summary span { color: var(--muted); font-size: 13px; }
+.monitor-summary strong { font-size: 28px; line-height: 1.2; overflow-wrap: anywhere; }
+.monitor-section { margin-top: 24px; padding: clamp(16px, 2.5vw, 28px); }
+.monitor-section h2 { margin-bottom: 16px; }
+.monitor-section h2 small { font-size: 14px; font-weight: 400; }
+.monitor-table-wrap { overflow-x: auto; }
+.monitor-table { min-width: 1080px; }
+.monitor-table td { vertical-align: top; }
+.monitor-table td small { display: block; margin-top: 4px; }
+.monitor-privacy { margin-top: 20px; color: var(--muted); font-size: 13px; }
 .notice, .empty, .unavailable { padding: 16px; }
 .detail-empty { min-height: 160px; padding: 32px; }
 .empty p { color: var(--muted); font-size: 14px; margin-top: 8px; }
@@ -218,6 +230,7 @@ dialog > p { margin-bottom: 16px; }
   .masthead { flex-wrap: wrap; gap: 8px; }
   .side-nav { order: 3; width: 100%; }
   .work-grid { grid-template-columns: minmax(172px, .35fr) minmax(0, 1fr); gap: 16px; }
+  .monitor-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .login-layout { margin: 24px auto; }
 }
 @media (max-width: 640px) {
@@ -232,6 +245,10 @@ dialog > p { margin-bottom: 16px; }
   .page-body { padding: 24px 16px 48px; }
   .page-heading h1 { font-size: 30px; }
   .page-heading { flex-wrap: wrap; }
+  .monitor-summary { gap: 8px; }
+  .monitor-summary .surface { padding: 14px; }
+  .monitor-summary strong { font-size: 23px; }
+  .monitor-section { margin-top: 16px; }
   .work-grid { grid-template-columns: 1fr; gap: 20px; }
   .assignment-list { padding: 0; }
   .assignment-item { padding: 12px; }

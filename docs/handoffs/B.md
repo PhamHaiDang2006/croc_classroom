@@ -27,3 +27,20 @@ Bản này triển khai phạm vi desktop của B trực tiếp trên nền hợ
 - A/B/D chạy với dịch vụ vé, WebSocket và VPS worker thật. Kiểm tra GV phát hành, SV nhận và nộp, GV thu đúng phiên bản, seeder mất kết nối và chuyển nguồn. Server trên nhánh này có phần giả/placeholder, nên chưa nghiệm thu E2E nhiều máy.
 - B và người có máy đích build, cài và thực hiện gửi/nhận trên Linux và hai kiến trúc macOS. Windows đã thử ứng dụng đóng gói, chưa thử toàn bộ trải nghiệm cài/gỡ trên máy sạch.
 - A review IPC, D review engine v1. Bản bàn giao này không thay cho xác nhận review hợp đồng của các bên.
+
+## Cập nhật D-CR-e2ee
+
+- Main quản lý identity key qua Electron `safeStorage`, đăng ký public key, recovery
+  backup/import và trust pins; jobs mã hóa trước upload/nộp, giải mã cục bộ khi
+  nhận/thu. Seeder cache chỉ giữ ciphertext.
+- Encryption unit tests và test transfer mục tiêu đạt; typecheck đạt dưới Node
+  24.11.1. Test loopback không thay cho kiểm thử Croc production qua VPS.
+- Chưa chạy full `npm run check`, E2E đa máy hoặc review IPC/engine v2 của A/D.
+
+## Dashboard operator (contract v3)
+
+- Main hỗ trợ session operator riêng, khôi phục bằng `/operator/me`, bỏ qua khởi tạo
+  crypto/relay/WS lớp học và cung cấp IPC `operator.monitor` cho renderer.
+- Token được lưu trong safeStorage theo cơ chế phiên hiện tại; role đã lưu chỉ chọn
+  endpoint `/operator/me`, còn server vẫn xác thực session và role.
+- Cần review B về IPC/main; chưa kiểm thử bản Electron đóng gói với operator account.

@@ -7,8 +7,8 @@ import type { AssignmentsService } from './service.js';
 export function assignmentRoutes(service: AssignmentsService): RouteModule {
   return (app, deps) => {
     // Giảng viên
-    registerEndpoint(app, endpoints.createAssignment, ({ auth, body }) => service.create(auth.userId, body), deps);
-    registerEndpoint(app, endpoints.renewUploadTicket, ({ auth, params }) => service.renewUploadTicket(auth.userId, params.id), deps);
+    registerEndpoint(app, endpoints.createAssignment, ({ auth, body, request }) => service.create(auth.userId, body, request.ip), deps);
+    registerEndpoint(app, endpoints.renewUploadTicket, ({ auth, params, request }) => service.renewUploadTicket(auth.userId, params.id, request.ip), deps);
     registerEndpoint(app, endpoints.listAssignments, async () => ({ assignments: service.list() }), deps);
     registerEndpoint(app, endpoints.getAssignment, async ({ params }) => service.get(params.id), deps);
     registerEndpoint(app, endpoints.updateAssignment, async ({ params, body }) => service.update(params.id, body), deps);

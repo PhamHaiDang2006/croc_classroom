@@ -19,7 +19,9 @@ export type AuthFor<A extends AuthRequirement> = A extends 'none'
     ? AuthContext & { role: 'lecturer' }
     : A extends 'student'
       ? AuthContext & { role: 'student' }
-      : AuthContext;
+      : A extends 'operator'
+        ? AuthContext & { role: 'operator' }
+        : AuthContext;
 
 export interface HandlerContext<E extends AnyEndpoint> {
   params: EndpointParams<E>;
@@ -72,7 +74,11 @@ async function authenticate(request: FastifyRequest, requirement: AuthRequiremen
   if (!token) throw appError('UNAUTHENTICATED');
   const resolution = await sessions.resolve(token);
   if (!resolution.ok) throw appError(resolution.code);
-  if (requirement !== 'any' && resolution.auth.role !== requirement) throw appError('FORBIDDEN');
+  if (
+    (requirement === 'any' && resolution.auth.role === 'operator') ||
+    (requirement !== 'any' && resolution.auth.role !== requirement)
+  )
+    throw appError('FORBIDDEN');
   return resolution.auth;
 }
 

@@ -1,10 +1,14 @@
 import { app, dialog, Notification, safeStorage, shell } from 'electron';
-import { createHash } from 'node:crypto';
-import { mkdir, mkdtemp, lstat, readFile, readdir, rm } from 'node:fs/promises';
+import { createHash, randomUUID } from 'node:crypto';
+import { mkdir, mkdtemp, lstat, readFile, readdir, rename, rm } from 'node:fs/promises';
 import { basename, join } from 'node:path';
+import { z } from 'zod';
 import {
   AppSettingsSchema,
   SessionSchema,
+  CryptoKeyResponseSchema,
+  checkManifestLimits,
+  Sha256HexSchema,
   ReceiptSchema,
   UserSchema,
   type AppSettings,
@@ -12,27 +16,73 @@ import {
   type IpcInput,
   type IpcOutput,
   type User,
+  type UserCryptoKey,
 } from '@croc-classroom/shared';
 import { createCrocEngine } from '@croc-classroom/croc-engine';
 import { ClientError, RestClient, serverOrigin } from './rest.js';
-import { copyVerified, exists, LocalFiles, writeAtomic } from './files.js';
-import { Jobs } from './jobs.js';
+import { exists, LocalFiles, writeAtomic } from './files.js';
+import { Jobs, type CryptoContext } from './jobs.js';
+import {
+  createIdentity,
+  createRecoveryBackup,
+  keyFingerprint,
+  restoreRecoveryBackup,
+  sealPayload,
+  type CryptoIdentity,
+} from './encryption.js';
 import { DeadlineReminders } from './deadline-reminders.js';
 import { Connection, subnets, type Emit } from './socket.js';
 
 type Handlers = { [K in IpcChannel]: (input: IpcInput<K>) => Promise<IpcOutput<K>> };
-interface Account {
+type ClassroomUser = Exclude<User, { role: 'operator' }>;
+
+interface OperatorAccount {
+  user: Extract<User, { role: 'operator' }>;
+  api: RestClient;
+  abort: AbortController;
+}
+
+interface ClassroomAccount {
   reminders?: DeadlineReminders;
-  user: User;
+  user: ClassroomUser;
   api: RestClient;
   files: LocalFiles;
   jobs: Jobs;
   ws: Connection;
   abort: AbortController;
+  crypto: CryptoContext;
+  trustPins: Map<string, string>;
+  trustFile: string;
+}
+type Account = OperatorAccount | ClassroomAccount;
+
+const CryptoIdentitySchema = z.object({
+  version: z.literal(1),
+  exchangePrivateKey: z.string(),
+  exchangePublicKey: z.string(),
+  signingPrivateKey: z.string(),
+  signingPublicKey: z.string(),
+  fingerprint: Sha256HexSchema,
+});
+const RecoveryBackupSchema = z.object({
+  version: z.literal(1),
+  salt: z.string(),
+  nonce: z.string(),
+  ciphertext: z.string(),
+  tag: z.string(),
+});
+
+function assertPayloadLimits(manifest: { files: { path: string; size: number; sha256: string }[] }, maxFiles: number, maxBytes: number) {
+  const problems = checkManifestLimits(manifest, { maxFiles, maxBytes });
+  const tooLarge = problems.find((problem) => problem.code === 'too_large');
+  if (tooLarge) throw new ClientError('PAYLOAD_TOO_LARGE', tooLarge.message);
+  const tooMany = problems.find((problem) => problem.code === 'too_many_files');
+  if (tooMany) throw new ClientError('MANIFEST_INVALID', tooMany.message);
 }
 export class Desktop {
   private account?: Account;
   private changing = false;
+  private startupError?: unknown;
   private root = app.getPath('userData');
   private saved = join(this.root, 'session.bin');
   private prefs = join(this.root, 'settings.json');
@@ -47,9 +97,18 @@ export class Desktop {
     readonly binary: string,
     readonly emit: Emit,
   ) {}
-  private get current() {
-    if (!this.account) throw new ClientError('NOT_LOGGED_IN', 'Hãy đăng nhập.');
-    return this.account;
+  private get current(): ClassroomAccount {
+    const account = this.account;
+    if (!account) throw new ClientError('NOT_LOGGED_IN', 'Hãy đăng nhập.');
+    if (!('files' in account))
+      throw new ClientError('FORBIDDEN', 'Tính năng này không dành cho tài khoản vận hành.');
+    return account;
+  }
+  private get operator(): OperatorAccount {
+    const account = this.account;
+    if (!account || 'files' in account)
+      throw new ClientError('FORBIDDEN', 'Chỉ tài khoản vận hành được xem dữ liệu giám sát.');
+    return account;
   }
   private state() {
     return { serverUrl: this.settings.serverUrl, user: this.account?.user ?? null };
@@ -61,11 +120,12 @@ export class Desktop {
       try {
         const data = JSON.parse(safeStorage.decryptString(await readFile(this.saved)));
         const api = new RestClient(serverOrigin(data.origin), data.token);
-        const user = await api.call('me');
+        const user = data.role === 'operator' ? await api.call('operatorMe') : await api.call('me');
         await this.open(api, user);
       } catch (e) {
         if (e instanceof ClientError && ['UNAUTHENTICATED', 'ACCOUNT_DISABLED'].includes(e.code))
           await rm(this.saved, { force: true });
+        else this.startupError = e;
       }
     }
   }
@@ -75,19 +135,85 @@ export class Desktop {
       (process.platform !== 'linux' || safeStorage.getSelectedStorageBackend() !== 'basic_text')
     );
   }
-  private async open(login: RestClient, user: User) {
+  private canStoreKeys() {
+    return this.canPersist();
+  }
+  private async persistTrustPin(account: ClassroomAccount, userId: string, fingerprint: string) {
+    account.trustPins.set(userId, Sha256HexSchema.parse(fingerprint));
+    await writeAtomic(account.trustFile, JSON.stringify(Object.fromEntries(account.trustPins)));
+  }
+  private async open(login: RestClient, userInfo: User) {
+    const user = UserSchema.parse(userInfo);
     const abort = new AbortController();
     const expire = (reason: 'expired' | 'revoked') => {
       if (this.account?.abort !== abort) return;
       void this.end().then(() => this.emit('session', { reason }));
     };
     const api = new RestClient(login.origin, login.token, abort.signal, expire);
+    if (user.role === 'operator') {
+      this.account = { api, abort, user };
+      this.settings = { ...this.settings, serverUrl: api.origin };
+      await writeAtomic(this.prefs, JSON.stringify(this.settings));
+      return;
+    }
     const config = await api.call('config');
     const key = createHash('sha256')
       .update(api.origin + '|' + user.id)
       .digest('hex');
     const root = join(this.root, 'accounts', key);
     await mkdir(root, { recursive: true });
+    const identityFile = join(root, 'crypto-identity.bin');
+    const trustFile = join(root, 'trusted-fingerprints.json');
+    const trustPins = new Map<string, string>();
+    if (await exists(trustFile)) {
+      const savedPins = z.record(z.string(), Sha256HexSchema).parse(JSON.parse(await readFile(trustFile, 'utf8')));
+      for (const [userId, fingerprint] of Object.entries(savedPins)) trustPins.set(userId, fingerprint);
+    }
+    let identity: CryptoIdentity | undefined;
+    if ((await exists(identityFile)) && this.canStoreKeys()) {
+      try {
+        const parsed = CryptoIdentitySchema.parse(JSON.parse(safeStorage.decryptString(await readFile(identityFile))));
+        if (keyFingerprint(parsed.exchangePublicKey, parsed.signingPublicKey) === parsed.fingerprint) identity = parsed;
+      } catch {
+        identity = undefined;
+      }
+    }
+    let ownKey: UserCryptoKey | undefined;
+    try {
+      ownKey = CryptoKeyResponseSchema.parse(await api.call('myCryptoKey'));
+    } catch (error) {
+      if (!(error instanceof ClientError) || error.code !== 'NOT_FOUND') throw error;
+    }
+    if (identity && ownKey && (
+      identity.fingerprint !== ownKey.fingerprint ||
+      identity.exchangePublicKey !== ownKey.exchangePublicKey ||
+      identity.signingPublicKey !== ownKey.signingPublicKey
+    )) {
+      identity = undefined;
+    }
+    if (!identity && !ownKey) {
+      if (!this.canStoreKeys()) throw new ClientError('KEY_STORE_UNAVAILABLE', 'Cần kho khóa an toàn để khởi tạo mã hóa đầu cuối.');
+      identity = createIdentity();
+      await writeAtomic(identityFile, safeStorage.encryptString(JSON.stringify(identity)));
+      ownKey = CryptoKeyResponseSchema.parse(await api.call('registerCryptoKey', undefined, {
+        version: 1,
+        exchangePublicKey: identity.exchangePublicKey,
+        signingPublicKey: identity.signingPublicKey,
+        fingerprint: identity.fingerprint,
+      }));
+    } else if (identity && !ownKey) {
+      ownKey = CryptoKeyResponseSchema.parse(await api.call('registerCryptoKey', undefined, {
+        version: 1,
+        exchangePublicKey: identity.exchangePublicKey,
+        signingPublicKey: identity.signingPublicKey,
+        fingerprint: identity.fingerprint,
+      }));
+    }
+    const crypto: CryptoContext = {
+      identity,
+      ownKey,
+      trustedFingerprint: (userId) => trustPins.get(userId),
+    };
     for (const entry of await readdir(root, { withFileTypes: true })) {
       if (entry.isDirectory() && /^session-[a-zA-Z0-9]{6}$/.test(entry.name))
         await rm(join(root, entry.name), { recursive: true, force: true });
@@ -103,6 +229,7 @@ export class Desktop {
       (e) => this.emit('transfer', e),
       (id) => ws.announce(id),
       subnets,
+      crypto,
     );
     const ws: Connection = new Connection(jobs, this.emit, expire, user.role === 'lecturer');
     const reminders = user.role === 'student' ? new DeadlineReminders(
@@ -117,7 +244,7 @@ export class Desktop {
         }).show();
       },
     ) : undefined;
-    this.account = { api, user: UserSchema.parse(user), files, jobs, ws, abort, reminders };
+    this.account = { api, user, files, jobs, ws, abort, reminders, crypto, trustPins, trustFile };
     await reminders?.restore();
     this.settings = { ...this.settings, serverUrl: api.origin };
     await writeAtomic(this.prefs, JSON.stringify(this.settings));
@@ -128,11 +255,13 @@ export class Desktop {
     const account = this.account;
     this.account = undefined;
     if (account) {
-      account.ws.stop();
       account.abort.abort();
-      await account.reminders?.stop();
-      await account.jobs.stop();
-      await rm(account.files.temp, { recursive: true, force: true });
+      if ('files' in account) {
+        account.ws.stop();
+        await account.reminders?.stop();
+        await account.jobs.stop();
+        await rm(account.files.temp, { recursive: true, force: true });
+      }
     }
   }
   private async end() {
@@ -146,10 +275,11 @@ export class Desktop {
       const api = new RestClient(serverOrigin(origin));
       const session = SessionSchema.parse(await login(api));
       await this.open(new RestClient(api.origin, session.token), session.user);
+      this.startupError = undefined;
       if (this.canPersist())
         await writeAtomic(
           this.saved,
-          safeStorage.encryptString(JSON.stringify({ origin: api.origin, token: session.token })),
+          safeStorage.encryptString(JSON.stringify({ origin: api.origin, token: session.token, role: session.user.role })),
         );
       return this.state();
     } catch (e) {
@@ -160,13 +290,22 @@ export class Desktop {
     }
   }
   isSharing() {
-    return !!this.account && this.settings.seedingEnabled && this.account.files.holdings.size > 0;
+    const account = this.account;
+    return !!account && 'files' in account &&
+      this.settings.seedingEnabled && account.files.holdings.size > 0;
   }
   private visibleSettings(): AppSettings {
-    return { ...this.settings, deadlineReminders: this.account?.reminders?.enabled ?? false };
+    const account = this.account;
+    return {
+      ...this.settings,
+      deadlineReminders: account && 'reminders' in account ? account.reminders?.enabled ?? false : false,
+    };
   }
   handlers: Handlers = {
-    'session.get': async () => this.state(),
+    'session.get': async () => {
+      if (this.startupError) throw this.startupError;
+      return this.state();
+    },
     'session.login': async (p) =>
       this.authenticate(p.serverUrl, (api) => api.call('login', undefined, p.credentials)),
     'session.activate': async (p) =>
@@ -180,6 +319,73 @@ export class Desktop {
       }
       return this.state();
     },
+    'crypto.status': async () => ({
+      fingerprint: this.current.crypto.identity?.fingerprint ?? null,
+      recoveryRequired: !!this.current.crypto.ownKey && !this.current.crypto.identity,
+    }),
+    'crypto.exportRecovery': async () => {
+      const a = this.current;
+      if (!a.crypto.identity) throw new ClientError('KEY_STORE_UNAVAILABLE', 'Chưa có khóa cục bộ để sao lưu.');
+      const pick = await dialog.showSaveDialog({
+        defaultPath: 'croc-classroom-recovery.json',
+        filters: [{ name: 'JSON', extensions: ['json'] }],
+      });
+      if (pick.canceled || !pick.filePath) return { saved: false, phrase: null };
+      const { phrase, backup } = await createRecoveryBackup(a.crypto.identity);
+      await writeAtomic(pick.filePath, JSON.stringify(backup));
+      return { saved: true, phrase };
+    },
+    'crypto.importRecovery': async ({ phrase }) => {
+      const a = this.current;
+      if (!this.canStoreKeys()) throw new ClientError('KEY_STORE_UNAVAILABLE', 'Thiết bị không có kho khóa an toàn.');
+      const pick = await dialog.showOpenDialog({
+        properties: ['openFile'],
+        filters: [{ name: 'JSON', extensions: ['json'] }],
+      });
+      if (pick.canceled || !pick.filePaths[0]) throw new ClientError('CANCELLED', 'Đã huỷ chọn bản sao lưu.');
+      const backup = RecoveryBackupSchema.parse(JSON.parse(await readFile(pick.filePaths[0], 'utf8')));
+      const identity = await restoreRecoveryBackup(backup, phrase);
+      let ownKey: UserCryptoKey;
+      try {
+        ownKey = CryptoKeyResponseSchema.parse(await a.api.call('myCryptoKey'));
+      } catch (error) {
+        if (!(error instanceof ClientError) || error.code !== 'NOT_FOUND') throw error;
+        ownKey = CryptoKeyResponseSchema.parse(await a.api.call('registerCryptoKey', undefined, {
+          version: 1,
+          exchangePublicKey: identity.exchangePublicKey,
+          signingPublicKey: identity.signingPublicKey,
+          fingerprint: identity.fingerprint,
+        }));
+      }
+      if (
+        ownKey.fingerprint !== identity.fingerprint ||
+        ownKey.exchangePublicKey !== identity.exchangePublicKey ||
+        ownKey.signingPublicKey !== identity.signingPublicKey
+      ) {
+        throw new ClientError('KEY_FINGERPRINT_MISMATCH', 'Bản sao lưu không khớp khóa đã đăng ký trên máy chủ.');
+      }
+      await writeAtomic(join(this.root, 'accounts', createHash('sha256').update(a.api.origin + '|' + a.user.id).digest('hex'), 'crypto-identity.bin'),
+        safeStorage.encryptString(JSON.stringify(identity)));
+      a.crypto.identity = identity;
+      a.crypto.ownKey = ownKey;
+      return { fingerprint: identity.fingerprint };
+    },
+    'crypto.roster': async () => {
+      const a = this.current;
+      const [{ keys }, { students }] = await Promise.all([
+        a.api.call('studentCryptoKeys'),
+        a.api.call('listStudents'),
+      ]);
+      return {
+        students: keys.map((key) => {
+          const student = students.find((item) => item.id === key.userId);
+          if (!student) throw new ClientError('KEY_FINGERPRINT_MISMATCH', 'Roster khóa không khớp danh sách sinh viên hiện tại.');
+          return { userId: key.userId, mssv: student.mssv, fullName: student.fullName, fingerprint: key.fingerprint };
+        }),
+      };
+    },
+    'operator.monitor': async ({ historyOffset = 0 }) =>
+      this.operator.api.call('operatorMonitor', undefined, undefined, { historyOffset }),
     'settings.get': async () => this.visibleSettings(),
     'settings.update': async (p) => {
       const { deadlineReminders, ...device } = p;
@@ -193,13 +399,12 @@ export class Desktop {
       }
       this.settings = AppSettingsSchema.parse({ ...this.settings, ...device });
       await writeAtomic(this.prefs, JSON.stringify(this.settings));
-      const a = this.account;
-      if (a)
-        for (const id of a.files.holdings.keys()) {
-          if (this.settings.seedingEnabled) a.ws.announce(id);
-          else a.ws.withdraw(id);
-        }
-      if (!this.settings.seedingEnabled && a)
+      const a = this.current;
+      for (const id of a.files.holdings.keys()) {
+        if (this.settings.seedingEnabled) a.ws.announce(id);
+        else a.ws.withdraw(id);
+      }
+      if (!this.settings.seedingEnabled)
         for (const { job } of a.jobs.running.values()) if (job.kind === 'seed') a.jobs.cancel(job.id);
       return this.visibleSettings();
     },
@@ -255,13 +460,39 @@ export class Desktop {
     'students.reissueActivation': async (p) => this.current.api.call('reissueActivationCode', p.studentId),
     'assignments.list': async () => (await this.current.api.call('listAssignments')).assignments,
     'assignments.get': async (p) => this.current.api.call('getAssignment', p.assignmentId),
-    'assignments.create': async ({ selectionId, ...info }) => {
+    'assignments.create': async ({ selectionId, verifiedFingerprints, ...info }) => {
       const a = this.current;
       const { dir, manifest } = a.files.selected(selectionId);
-      const { assignment, ticket } = await a.api.call('createAssignment', undefined, { ...info, manifest });
-      const pending = join(a.files.root, 'uploads', assignment.id);
-      await copyVerified(dir, pending, manifest);
-      return { assignment, ...a.jobs.upload(ticket, pending, manifest) };
+      assertPayloadLimits(manifest, a.jobs.config.limits.maxManifestFiles, a.jobs.config.limits.maxAssignmentBytes);
+      const identity = a.crypto.identity;
+      const ownKey = a.crypto.ownKey;
+      if (!identity || !ownKey) throw new ClientError('KEY_STORE_UNAVAILABLE', 'Hãy khôi phục khóa mã hóa trước khi giao bài.');
+      const { keys } = await a.api.call('studentCryptoKeys');
+      const expected = new Map(verifiedFingerprints.map((entry) => [entry.userId, entry.fingerprint]));
+      if (
+        expected.size !== verifiedFingerprints.length ||
+        expected.size !== keys.length ||
+        keys.some((key) => expected.get(key.userId) !== key.fingerprint)
+      ) {
+        throw new ClientError('KEY_FINGERPRINT_MISMATCH', 'Fingerprint phải được xác minh độc lập cho toàn bộ sinh viên đang kích hoạt.');
+      }
+      for (const key of keys) await this.persistTrustPin(a, key.userId, key.fingerprint);
+      const staged = join(a.files.root, 'uploads', `.staging-${randomUUID()}`);
+      try {
+        const encryption = await sealPayload(identity, a.user.id, [ownKey, ...keys], dir, staged);
+        assertPayloadLimits(
+          encryption.ciphertextManifest,
+          1,
+          a.jobs.config.limits.maxAssignmentBytes,
+        );
+        const { assignment, ticket } = await a.api.call('createAssignment', undefined, { ...info, encryption });
+        const pending = join(a.files.root, 'uploads', assignment.id);
+        await rename(staged, pending);
+        return { assignment, ...a.jobs.upload(ticket, pending, encryption.ciphertextManifest) };
+      } catch (error) {
+        await rm(staged, { recursive: true, force: true });
+        throw error;
+      }
     },
     'assignments.retryUpload': async (p) => {
       const a = this.current;
@@ -293,7 +524,15 @@ export class Desktop {
       await this.current.jobs.collect(p.assignmentId);
       return null;
     },
-    'student.join': async (p) => this.current.api.call('join', undefined, p),
+    'student.join': async ({ expectedFingerprint, ...p }) => {
+      const a = this.current;
+      const lecturerKey = CryptoKeyResponseSchema.parse(await a.api.call('lecturerCryptoKey'));
+      if (lecturerKey.fingerprint !== expectedFingerprint) {
+        throw new ClientError('KEY_FINGERPRINT_MISMATCH', 'Fingerprint giảng viên không khớp. Hãy xác minh qua kênh độc lập.');
+      }
+      await this.persistTrustPin(a, lecturerKey.userId, lecturerKey.fingerprint);
+      return a.api.call('join', undefined, p);
+    },
     'student.listAssignments': async () => {
       const a = this.current;
       const { assignments } = await a.api.call('myAssignments');
@@ -311,13 +550,33 @@ export class Desktop {
     'student.fetch': async (p) => {
       const a = this.current;
       const detail = await a.api.call('myAssignment', p.assignmentId);
-      return a.jobs.fetch(p.assignmentId, detail.manifest, detail.title);
+      return a.jobs.fetch(p.assignmentId, detail.manifest, detail.title, detail.encryption);
     },
     'student.submit': async (p) => {
       const a = this.current;
       const { dir, manifest } = a.files.selected(p.selectionId);
-      const { ticket } = await a.api.call('submit', p.assignmentId, { manifest });
-      return a.jobs.submit(ticket, dir);
+      assertPayloadLimits(manifest, a.jobs.config.limits.maxManifestFiles, a.jobs.config.limits.maxSubmissionBytes);
+      const identity = a.crypto.identity;
+      const ownKey = a.crypto.ownKey;
+      if (!identity || !ownKey) throw new ClientError('KEY_STORE_UNAVAILABLE', 'Hãy khôi phục khóa mã hóa trước khi nộp bài.');
+      const lecturerKey = CryptoKeyResponseSchema.parse(await a.api.call('lecturerCryptoKey'));
+      if (a.crypto.trustedFingerprint(lecturerKey.userId) !== lecturerKey.fingerprint) {
+        throw new ClientError('KEY_FINGERPRINT_MISMATCH', 'Fingerprint giảng viên chưa được xác minh qua kênh độc lập.');
+      }
+      const staged = join(a.files.temp, `encrypted-submit-${randomUUID()}`);
+      try {
+        const encryption = await sealPayload(identity, a.user.id, [lecturerKey], dir, staged);
+        assertPayloadLimits(
+          encryption.ciphertextManifest,
+          1,
+          a.jobs.config.limits.maxSubmissionBytes,
+        );
+        const { ticket } = await a.api.call('submit', p.assignmentId, { encryption });
+        return a.jobs.submit(ticket, staged);
+      } catch (error) {
+        await rm(staged, { recursive: true, force: true });
+        throw error;
+      }
     },
     'student.getReceipt': async (p) => {
       const a = this.current;

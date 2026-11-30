@@ -22,10 +22,11 @@ import {Peers,type Peer} from './peers.js';
  * when the receiver joins first, so receivers (worker or client) start only after this flag.
  * `ready` resolves when the flag is set or the operation leaves `live`.
  */
-interface Operation {ticket:IssuedTicket;sender:string|null;receiver:string|null;submission:string|null;peer?:Peer;transfer?:Transfer;sent:boolean;senderReady:boolean;ready:Promise<void>;wake:()=>void}
+interface Operation {ticket:IssuedTicket;sender:string|null;receiver:string|null;submission:string|null;peer?:Peer;transfer?:Transfer;sent:boolean;senderReady:boolean;ready:Promise<void>;wake:()=>void;lastAuditWriteAt:number;lastAuditBytes:number}
 interface Row {id:string;kind:IssuedTicket['kind'];assignment_id:string;sender_user_id:string|null;receiver_user_id:string|null;submission_id:string|null;status:TicketInfo['status'];failure_reason:TransferFailureReason|null;created_at:string;expires_at:string;finished_at:string|null}
 interface Demand {auth:AuthContext;id:string;ip:string;nets:string[]}
 const now=()=>new Date().toISOString();
+const observedIp=(ip?:string)=>ip?.replace(/^::ffff:/,'') || null;
 function workerEngine(){
   const name=process.platform==='win32'?'croc.exe':'croc';
   const bundled=fileURLToPath(new URL('../../../../packages/croc-engine/bin/'+process.platform+'-'+process.arch+'/'+name,import.meta.url));
@@ -74,10 +75,17 @@ export class Distribution implements TicketIssuer {
     if(op.senderReady || !this.live.has(op.ticket.ticketId))return;
     op.senderReady=true;op.wake();
   }
-  private async senderReady(ticketId:string,user:string){
+  private async senderReady(ticketId:string,user:string,ip:string){
     const r=this.authorized(ticketId,user);
     const op=this.live.get(ticketId);
     if(r.sender_user_id!==user || !op || isTerminalTicketStatus(r.status))throw appError('TICKET_STATE_INVALID');
+    const address=observedIp(ip);
+    this.db.prepare(
+      `UPDATE transfer_audit SET sender_observed_ip=COALESCE(sender_observed_ip,?),
+       sender_ip_source=COALESCE(sender_ip_source,CASE WHEN ? IS NULL THEN NULL ELSE 'http' END)
+       WHERE ticket_id=?`,
+    ).run(address,address,ticketId);
+    this.markStarted(ticketId);
     this.markSenderReady(op);
     return this.info(r,user);
   }
@@ -89,6 +97,21 @@ export class Distribution implements TicketIssuer {
     op.wake();
     if(op.peer)op.peer.busy--;
     const r=this.row(op.ticket.ticketId);
+    if(r && isTerminalTicketStatus(r.status)){
+      const endedAt=r.finished_at??now();
+      const audit=this.db.prepare('SELECT * FROM transfer_audit WHERE ticket_id=?').get(r.id) as {
+        started_at:string|null;expected_bytes:number;transferred_bytes:number|null;
+      }|undefined;
+      if(audit){
+        const durationMs=audit.started_at?Math.max(0,Date.parse(endedAt)-Date.parse(audit.started_at)):null;
+        const bytes=audit.transferred_bytes??(r.status==='xong'?audit.expected_bytes:null);
+        const source=(audit.transferred_bytes!==null?'croc_engine':bytes!==null?'manifest':null);
+        this.db.prepare(
+          `UPDATE transfer_audit SET status=?,failure_reason=?,ended_at=?,duration_ms=?,
+           transferred_bytes=?,bytes_source=? WHERE ticket_id=?`,
+        ).run(r.status,r.failure_reason,endedAt,durationMs,bytes,source,r.id);
+      }
+    }
     if(r)for(const user of [op.sender,op.receiver])if(user){
       const {ticketId,kind,assignmentId,status,failureReason,receipt}=this.info(r,user);
       this.peers.notify(user,{type:'ticket.updated',ticketId,kind,assignmentId,status,failureReason,receipt});
@@ -109,7 +132,7 @@ export class Distribution implements TicketIssuer {
     }
     this.release(op);
   }
-  private issue(kind:IssuedTicket['kind'],id:string,total:number,sender:string|null,receiver:string|null,submission:string|null=null,peer?:Peer){
+  private issue(kind:IssuedTicket['kind'],id:string,total:number,sender:string|null,receiver:string|null,submission:string|null=null,peer?:Peer,senderIp?:string,receiverIp?:string){
     if(this.closed)throw appError('CAPACITY_EXHAUSTED');
     for(const op of this.live.values())if(op.ticket.kind===kind && op.ticket.assignmentId===id &&
       (kind==='gv_tai_len' || (kind==='nop_bai' && op.sender===sender) || (kind==='phat_de' && op.receiver===receiver) || (kind==='gv_thu_bai' && op.submission===submission)))this.fail(op,'superseded');
@@ -117,11 +140,30 @@ export class Distribution implements TicketIssuer {
     let code=this.engine.generateCode();
     while([...this.live.values()].some(x=>x.ticket.crocCode.slice(0,4)===code.slice(0,4)))code=this.engine.generateCode();
     const ticket:IssuedTicket={ticketId:randomUUID(),kind,assignmentId:id,crocCode:code,totalBytes:total,expiresAt:new Date(Date.now()+ticketLifetimeMs(total,this.config.limits)).toISOString()};
-    this.db.prepare("INSERT INTO tickets(id,kind,assignment_id,sender_kind,sender_user_id,receiver_kind,receiver_user_id,submission_id,status,bytes,created_at,expires_at) VALUES(?,?,?,?,?,?,?,?,'dang_chay',?,?,?)")
-      .run(ticket.ticketId,kind,id,sender?'user':'vps',sender,receiver?'user':'vps',receiver,submission,total,now(),ticket.expiresAt);
+    const createdAt=now();
+    const assignment=this.db.prepare('SELECT title FROM assignments WHERE id=?').get(id) as {title:string}|undefined;
+    const party=(userId:string|null)=>userId?this.db.prepare('SELECT role,username,mssv,full_name FROM users WHERE id=?').get(userId) as {role:string;username:string|null;mssv:string|null;full_name:string}|undefined:undefined;
+    const senderParty=party(sender),receiverParty=party(receiver);
+    const senderAddress=observedIp(peer?.ip??senderIp),receiverAddress=observedIp(receiverIp);
+    const label=(account:ReturnType<typeof party>)=>account?`${account.full_name} (${account.mssv??account.username??account.role})`:'VPS';
+    this.db.transaction(()=>{
+      this.db.prepare("INSERT INTO tickets(id,kind,assignment_id,sender_kind,sender_user_id,receiver_kind,receiver_user_id,submission_id,status,bytes,created_at,expires_at) VALUES(?,?,?,?,?,?,?,?,'dang_chay',?,?,?)")
+        .run(ticket.ticketId,kind,id,sender?'user':'vps',sender,receiver?'user':'vps',receiver,submission,total,createdAt,ticket.expiresAt);
+      this.db.prepare(
+        `INSERT INTO transfer_audit (
+          ticket_id,assignment_id,assignment_title,kind,status,route,sender_id,sender_label,
+          sender_observed_ip,sender_ip_source,receiver_id,receiver_label,receiver_observed_ip,
+          receiver_ip_source,expected_bytes,created_at
+        ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+      ).run(
+        ticket.ticketId,id,assignment?.title??'',kind,'dang_chay',peer?'peer':'vps',sender,
+        label(senderParty),senderAddress,senderAddress?(peer?'websocket':'http'):null,
+        receiver,label(receiverParty),receiverAddress,receiverAddress?'http':null,total,createdAt,
+      );
+    })();
     let wake!:()=>void;
     const ready=new Promise<void>(resolve=>{wake=resolve;});
-    const op:Operation={ticket,sender,receiver,submission,peer,sent:false,senderReady:false,ready,wake};
+    const op:Operation={ticket,sender,receiver,submission,peer,sent:false,senderReady:false,ready,wake,lastAuditWriteAt:0,lastAuditBytes:0};
     this.live.set(ticket.ticketId,op);if(peer){peer.busy++;peer.lastUsed=Date.now();}
     return op;
   }
@@ -132,6 +174,19 @@ export class Distribution implements TicketIssuer {
   }
   private hold(id:string,user:string){
     this.db.prepare('INSERT INTO holdings(assignment_id,user_id,verified_at) VALUES(?,?,?) ON CONFLICT DO NOTHING').run(id,user,now());
+  }
+  private markStarted(ticketId:string){
+    this.db.prepare('UPDATE transfer_audit SET started_at=COALESCE(started_at,?) WHERE ticket_id=?').run(now(),ticketId);
+  }
+  private recordProgress(op:Operation,bytes:number,force=false){
+    const value=Math.max(op.lastAuditBytes,0,Math.min(op.ticket.totalBytes,Math.floor(bytes)));
+    const at=Date.now();
+    if(!force && value-op.lastAuditBytes<64*1024 && at-op.lastAuditWriteAt<500)return;
+    op.lastAuditBytes=value;op.lastAuditWriteAt=at;
+    this.db.prepare(
+      `UPDATE transfer_audit SET transferred_bytes=MAX(COALESCE(transferred_bytes,0),?),
+       bytes_source='croc_engine' WHERE ticket_id=?`,
+    ).run(value,op.ticket.ticketId);
   }
   private async work(op:Operation,manifest?:Manifest,ref?:string){
     const {assignmentId:id,ticketId,kind,totalBytes,expiresAt,crocCode}=op.ticket;
@@ -145,10 +200,13 @@ export class Distribution implements TicketIssuer {
       if(!this.live.has(ticketId))return;
       const options={relay:{...this.config.relay,address:process.env.WORKER_RELAY_ADDRESS||this.config.relay.address},code:crocCode,timeoutMs:Date.parse(expiresAt)-Date.now()};
       op.transfer=receive?this.engine.receive({...options,outDir:path,maxBytes:totalBytes}):this.engine.send({...options,payloadDir:path});
-      if(!receive)op.transfer.onReady(()=>this.markSenderReady(op));
+      if(receive)this.markStarted(ticketId);
+      if(!receive)op.transfer.onReady(()=>{this.markStarted(ticketId);this.markSenderReady(op);});
+      op.transfer.onProgress((progress)=>this.recordProgress(op,progress.bytesDone));
       const result=await op.transfer.done;
       if(!this.live.has(ticketId))return;
       if(!result.ok){this.fail(op,result.error.code==='TIMEOUT'?'timeout':result.error.code==='SIZE_LIMIT_EXCEEDED'?'size_exceeded':'peer_disconnected');return;}
+      this.recordProgress(op,result.bytes,true);
       if(!receive){op.sent=true;return;}
       if(!(await verifyDirectory(path,manifest)).ok){this.fail(op,'verify_failed');return;}
       const event={ticketId,assignmentId:id,storageRef:ticketId,verifiedAt:now()};
@@ -169,9 +227,9 @@ export class Distribution implements TicketIssuer {
       if(kind==='nop_bai' || kind==='gv_thu_bai')await this.store.gc(id);
     }
   }
-  async openUpload(r:Parameters<TicketIssuer['openUpload']>[0]){return this.spawnWork(this.issue('gv_tai_len',r.assignmentId,r.totalBytes,r.lecturerId,null),r.manifest);}
-  async openSubmission(r:Parameters<TicketIssuer['openSubmission']>[0]){return this.spawnWork(this.issue('nop_bai',r.assignmentId,r.totalBytes,r.studentId,null),r.manifest);}
-  async openCollect(r:Parameters<TicketIssuer['openCollect']>[0]){return this.spawnWork(this.issue('gv_thu_bai',r.assignmentId,r.totalBytes,null,r.lecturerId,r.submissionId),undefined,r.storageRef);}
+  async openUpload(r:Parameters<TicketIssuer['openUpload']>[0]){return this.spawnWork(this.issue('gv_tai_len',r.assignmentId,r.totalBytes,r.lecturerId,null,null,undefined,r.senderObservedIp),r.manifest);}
+  async openSubmission(r:Parameters<TicketIssuer['openSubmission']>[0]){return this.spawnWork(this.issue('nop_bai',r.assignmentId,r.totalBytes,r.studentId,null,null,undefined,r.senderObservedIp),r.manifest);}
+  async openCollect(r:Parameters<TicketIssuer['openCollect']>[0]){return this.spawnWork(this.issue('gv_thu_bai',r.assignmentId,r.totalBytes,null,r.lecturerId,r.submissionId,undefined,undefined,r.receiverObservedIp),undefined,r.storageRef);}
   async purgeAssignment(id:string){
     for(const op of this.live.values())if(op.ticket.assignmentId===id)this.fail(op,'assignment_deleted');
     for(const [key,d] of this.queue)if(d.id===id)this.queue.delete(key);
@@ -191,7 +249,7 @@ export class Distribution implements TicketIssuer {
     const tryPeers=async(list:Peer[])=>{
       for(const p of list){
         if(!this.peers.online.has(p) || p.busy>=4)continue;
-        const op=this.issue('phat_de',id,row.total_size,p.auth.userId,auth.userId,null,p);
+        const op=this.issue('phat_de',id,row.total_size,p.auth.userId,auth.userId,null,p,undefined,d.ip);
         if(await this.peers.offer(p,op.ticket,this.config.limits.serveAcceptTimeoutSeconds*1000) && this.live.has(op.ticket.ticketId))return op.ticket;
         this.fail(op,'source_rejected');
       }
@@ -199,7 +257,7 @@ export class Distribution implements TicketIssuer {
     const local=await tryPeers(sources.filter(lan));if(local)return local;
     const vps=[...this.live.values()].filter(o=>!o.peer);
     if(vps.length<this.config.limits.vpsTransferSlots && vps.filter(o=>o.ticket.kind==='phat_de').length<this.config.limits.vpsDistributionSlots)
-      return this.spawnWork(this.issue('phat_de',id,row.total_size,null,auth.userId),undefined,row.storage_ref);
+      return this.spawnWork(this.issue('phat_de',id,row.total_size,null,auth.userId,null,undefined,undefined,d.ip),undefined,row.storage_ref);
     return tryPeers(sources.filter(p=>!lan(p)));
   }
   private async fetch(d:Demand):Promise<FetchResponse>{
@@ -268,6 +326,6 @@ export class Distribution implements TicketIssuer {
     registerEndpoint(app,endpoints.leaveFetchQueue,async({auth,params})=>{await withAssignmentLock(this.db,params.id,async()=>{this.queue.delete(params.id+'/'+auth.userId);});},deps);
     registerEndpoint(app,endpoints.getTicket,async({auth,params})=>this.info(this.authorized(params.id,auth.userId),auth.userId),deps);
     registerEndpoint(app,endpoints.ticketResult,({auth,params,body})=>this.report(params.id,auth.userId,body),deps);
-    registerEndpoint(app,endpoints.ticketSenderReady,async({auth,params})=>this.senderReady(params.id,auth.userId),deps);
+    registerEndpoint(app,endpoints.ticketSenderReady,async({auth,params,request})=>this.senderReady(params.id,auth.userId,request.ip),deps);
   };
 }

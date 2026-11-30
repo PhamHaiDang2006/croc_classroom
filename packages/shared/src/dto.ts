@@ -9,6 +9,7 @@ import {
   TransferFailureReasonSchema,
 } from './constants.js';
 import { ManifestSchema, Sha256HexSchema } from './manifest.js';
+import { EncryptedPayloadSchema, PublicCryptoKeySchema, UserCryptoKeySchema } from './crypto.js';
 
 // ---------------------------------------------------------------- người dùng
 
@@ -27,8 +28,15 @@ export const StudentUserSchema = z.object({
   classLabel: z.string().nullable(),
 });
 
+export const OperatorUserSchema = z.object({
+  id: IdSchema,
+  role: z.literal('operator'),
+  username: UsernameSchema,
+  fullName: z.string(),
+});
+
 /** Người đang đăng nhập (GET /me). */
-export const UserSchema = z.discriminatedUnion('role', [LecturerUserSchema, StudentUserSchema]);
+export const UserSchema = z.discriminatedUnion('role', [LecturerUserSchema, StudentUserSchema, OperatorUserSchema]);
 export type User = z.infer<typeof UserSchema>;
 
 /** Sinh viên như giảng viên thấy trong màn hình quản lý. */
@@ -42,6 +50,7 @@ export const StudentSchema = z.object({
   /** Hạn mã kích hoạt đang chờ dùng; null nếu không có mã nào đang hiệu lực. */
   activationExpiresAt: TimestampSchema.nullable(),
   createdAt: TimestampSchema,
+  encryptionKeyFingerprint: Sha256HexSchema.nullable(),
 });
 export type Student = z.infer<typeof StudentSchema>;
 
@@ -80,6 +89,11 @@ export const StudentImportResultSchema = z.object({
   errors: z.array(z.object({ line: z.int().positive(), message: z.string() })),
 });
 export type StudentImportResult = z.infer<typeof StudentImportResultSchema>;
+
+export const CryptoKeyRegistrationSchema = PublicCryptoKeySchema;
+export type CryptoKeyRegistration = z.infer<typeof CryptoKeyRegistrationSchema>;
+export const CryptoKeyResponseSchema = UserCryptoKeySchema;
+export type CryptoKeyResponse = z.infer<typeof CryptoKeyResponseSchema>;
 
 // ---------------------------------------------------------------- cấu hình
 
@@ -140,7 +154,10 @@ export const LecturerAssignmentSchema = z.object({
 });
 export type LecturerAssignment = z.infer<typeof LecturerAssignmentSchema>;
 
-export const LecturerAssignmentDetailSchema = LecturerAssignmentSchema.extend({ manifest: ManifestSchema });
+export const LecturerAssignmentDetailSchema = LecturerAssignmentSchema.extend({
+  manifest: ManifestSchema,
+  encryption: EncryptedPayloadSchema.nullable(),
+});
 export type LecturerAssignmentDetail = z.infer<typeof LecturerAssignmentDetailSchema>;
 
 /** Biên nhận nộp bài (system-design mục 7.5). */
@@ -169,7 +186,10 @@ export const StudentAssignmentSchema = z.object({
 });
 export type StudentAssignment = z.infer<typeof StudentAssignmentSchema>;
 
-export const StudentAssignmentDetailSchema = StudentAssignmentSchema.extend({ manifest: ManifestSchema });
+export const StudentAssignmentDetailSchema = StudentAssignmentSchema.extend({
+  manifest: ManifestSchema,
+  encryption: EncryptedPayloadSchema.nullable(),
+});
 export type StudentAssignmentDetail = z.infer<typeof StudentAssignmentDetailSchema>;
 
 // ---------------------------------------------------------------- vé
@@ -253,6 +273,7 @@ export const CollectTicketSchema = z.object({
     version: z.int().positive(),
     manifest: ManifestSchema,
     manifestHash: Sha256HexSchema,
+    encryption: EncryptedPayloadSchema.nullable(),
   }),
 });
 export type CollectTicket = z.infer<typeof CollectTicketSchema>;

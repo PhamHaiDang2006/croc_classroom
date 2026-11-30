@@ -140,4 +140,74 @@ CREATE TABLE payload_gc (
 );
 `,
   },
+  {
+    id: 4,
+    name: 'end-to-end-encryption',
+    sql: `
+CREATE TABLE crypto_public_keys (
+  user_id             TEXT PRIMARY KEY REFERENCES users (id) ON DELETE CASCADE,
+  version             INTEGER NOT NULL CHECK (version = 1),
+  exchange_public_key TEXT NOT NULL,
+  signing_public_key  TEXT NOT NULL,
+  fingerprint         TEXT NOT NULL UNIQUE,
+  created_at          TEXT NOT NULL
+);
+ALTER TABLE assignments ADD COLUMN encryption_json TEXT;
+ALTER TABLE submissions ADD COLUMN encryption_json TEXT;
+ALTER TABLE tickets ADD COLUMN encryption_json TEXT;
+`,
+  },
+  {
+    id: 5,
+    name: 'operator-monitoring-and-transfer-audit',
+    sql: `
+CREATE TABLE operator_accounts (
+  id            TEXT PRIMARY KEY,
+  username      TEXT NOT NULL UNIQUE,
+  full_name     TEXT NOT NULL,
+  password_hash TEXT NOT NULL,
+  disabled      INTEGER NOT NULL DEFAULT 0 CHECK (disabled IN (0, 1)),
+  created_at    TEXT NOT NULL
+);
+
+CREATE TABLE operator_sessions (
+  id           TEXT PRIMARY KEY,
+  operator_id  TEXT NOT NULL REFERENCES operator_accounts (id) ON DELETE CASCADE,
+  token_hash   TEXT NOT NULL UNIQUE,
+  device_name  TEXT,
+  created_at   TEXT NOT NULL,
+  last_seen_at TEXT NOT NULL,
+  expires_at   TEXT NOT NULL
+);
+CREATE INDEX operator_sessions_user ON operator_sessions (operator_id);
+
+CREATE TABLE transfer_audit (
+  ticket_id                TEXT PRIMARY KEY,
+  assignment_id            TEXT NOT NULL,
+  assignment_title         TEXT NOT NULL,
+  kind                     TEXT NOT NULL CHECK (kind IN ('gv_tai_len', 'phat_de', 'nop_bai', 'gv_thu_bai')),
+  status                   TEXT NOT NULL CHECK (status IN ('cho', 'dang_chay', 'xong', 'loi', 'het_han', 'huy')),
+  failure_reason           TEXT,
+  route                    TEXT NOT NULL CHECK (route IN ('vps', 'peer')),
+  sender_id                TEXT,
+  sender_label             TEXT NOT NULL,
+  sender_observed_ip       TEXT,
+  sender_ip_source         TEXT CHECK (sender_ip_source IN ('http', 'websocket')),
+  receiver_id              TEXT,
+  receiver_label           TEXT NOT NULL,
+  receiver_observed_ip     TEXT,
+  receiver_ip_source       TEXT CHECK (receiver_ip_source IN ('http', 'websocket')),
+  expected_bytes           INTEGER NOT NULL CHECK (expected_bytes >= 0),
+  transferred_bytes        INTEGER CHECK (transferred_bytes >= 0),
+  bytes_source             TEXT CHECK (bytes_source IN ('croc_engine', 'manifest')),
+  created_at               TEXT NOT NULL,
+  started_at               TEXT,
+  ended_at                 TEXT,
+  duration_ms              INTEGER CHECK (duration_ms >= 0)
+);
+CREATE INDEX transfer_audit_recent ON transfer_audit (created_at DESC, ticket_id DESC);
+CREATE INDEX transfer_audit_active ON transfer_audit (status, created_at DESC)
+  WHERE status IN ('cho', 'dang_chay');
+`,
+  },
 ];

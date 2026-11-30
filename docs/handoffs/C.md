@@ -172,3 +172,25 @@ SQLite `synchronous = NORMAL` có thể mất biên nhận khi mất điện; kh
 - **A**:
   - Review `ipc.ts` từ góc nhìn giao diện.
   - Thử `createMockCrocApi()` và báo những gì còn thiếu cho các màn hình.
+
+## Cập nhật D-CR-e2ee
+
+- Shared contract v2 có key/payload schemas, REST endpoints và DTO encryption.
+  Migration thêm public-key storage cùng nullable encryption metadata cho legacy.
+  Account, assignment và submission paths kiểm tra key/descriptor; callback upload
+  và nộp ràng buộc kết quả với manifest ciphertext đã ký.
+- Typecheck và test mục tiêu server/shared đạt dưới Node 24.11.1. Chưa chạy full
+  `npm run check` hoặc kiểm chứng dữ liệu trên VPS/backup thật.
+- Review C của schema/migration và contract v2 vẫn cần được ghi nhận trong
+  `docs/contracts.md`; legacy payloads còn plaintext.
+
+## Dashboard operator (contract v3)
+
+- Thêm migration 5 với bảng operator/session riêng và `transfer_audit`; CLI
+  `create-operator`, đăng nhập, xác thực session và endpoint `/operator/me`,
+  `/operator/monitor` được giới hạn bằng role operator.
+- API monitor trả danh sách tài khoản lớp học, phiên active/lịch sử phân trang,
+  dọn audit quá 7 ngày; API lớp học không chấp nhận operator.
+- Test API operator, phân quyền, audit/retention và migration đạt; toàn bộ workspace
+  có 323 test đạt, 1 skip khi chạy tuần tự dưới Node 24.11.1. C quản lý schema/shared
+  contract; review C và tích hợp trên DB triển khai còn cần.
