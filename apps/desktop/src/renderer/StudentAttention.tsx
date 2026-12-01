@@ -37,7 +37,7 @@ export function StudentAttention({ items, busy, loading, failed, open, retry, fo
     const timer = setInterval(() => setNow(Date.now()), 30_000);
     return () => clearInterval(timer);
   }, []);
-  return <section className="surface attention-list" aria-label="Bài tập cần chú ý">
+  return <section className="surface attention-list motion-panel" aria-label="Bài tập cần chú ý">
     {loading ? <p role="status">Đang tải bài tập…</p> : !items.length && (
       <p>{failed ? 'Chưa thể xác nhận danh sách bài tập.' : 'Bạn không có bài nào cần xử lý.'}</p>
     )}
