@@ -90,6 +90,8 @@ export const CLIENT_ERROR_CODES = [
   'KEY_STORE_UNAVAILABLE',
   'KEY_FINGERPRINT_MISMATCH',
   'ENCRYPTION_FAILED',
+  /** Máy chủ trả `contractVersion` khác phiên bản hợp đồng của ứng dụng. */
+  'SERVER_INCOMPATIBLE',
 ] as const;
 
 export const AppErrorCodeSchema = z.enum([...API_ERROR_CODES, ...CLIENT_ERROR_CODES]);

@@ -1,6 +1,7 @@
 import {
   ApiErrorBodySchema,
   buildPath,
+  CONTRACT_VERSION,
   endpoints,
   type AppErrorCode,
   type EndpointResponse,
@@ -18,6 +19,20 @@ export class ClientError extends Error {
 export function publicError(error: unknown) {
   if (error instanceof ClientError) return { code: error.code, message: error.message };
   return { code: 'INTERNAL' as const, message: 'Không thể hoàn thành thao tác.' };
+}
+/**
+ * Dừng sớm khi máy chủ dùng hợp đồng khác: nếu không, lỗi chỉ lộ ra ở endpoint đầu tiên không
+ * có ở phiên bản kia (ví dụ 404 "Không tìm thấy" khi đăng ký khóa mã hóa trên máy chủ v1).
+ */
+export async function assertCompatibleServer(api: RestClient) {
+  const { contractVersion } = await api.call('health');
+  if (contractVersion === CONTRACT_VERSION) return;
+  const outdated = contractVersion < CONTRACT_VERSION ? 'Máy chủ' : 'Ứng dụng';
+  throw new ClientError(
+    'SERVER_INCOMPATIBLE',
+    `${outdated} đang dùng phiên bản cũ: máy chủ chạy hợp đồng v${contractVersion}, ứng dụng cần v${CONTRACT_VERSION}. ` +
+      `Hãy cập nhật ${outdated === 'Máy chủ' ? 'máy chủ' : 'ứng dụng'} rồi thử lại.`,
+  );
 }
 export function serverOrigin(value: string) {
   const url = new URL(value);

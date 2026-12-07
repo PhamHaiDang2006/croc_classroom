@@ -7,19 +7,28 @@ function clock(start = 0) {
 }
 
 describe('TransferMeter', () => {
-  it('needs two progress samples before reporting the current speed', () => {
+  it('measures from the start of the croc run when progress arrives in a burst', () => {
+    // Seen with croc 10.7.0: almost everything is reported at once, then the rest 5 ms later.
     const c = clock();
     const meter = new TransferMeter(c.now);
-    c.advance(500);
+    c.advance(1285);
+    expect(meter.sample(3_000_000)).toBeCloseTo(3_000_000 / 1.285, 0);
+    c.advance(5);
+    expect(meter.sample(3_000_353)).toBeCloseTo(3_000_353 / 1.29, 0);
+  });
+
+  it('reports nothing while the measured span is too short to mean anything', () => {
+    const c = clock();
+    const meter = new TransferMeter(c.now);
+    c.advance(100);
     expect(meter.sample(1000)).toBeUndefined();
-    c.advance(1000);
-    expect(meter.sample(3000)).toBe(2000);
+    c.advance(150);
+    expect(meter.sample(5000)).toBe(20_000);
   });
 
   it('measures the current speed over a sliding window, not the whole transfer', () => {
     const c = clock();
     const meter = new TransferMeter(c.now);
-    meter.sample(0);
     // A slow first phase…
     for (let i = 0; i < 10; i++) {
       c.advance(1000);
@@ -37,7 +46,6 @@ describe('TransferMeter', () => {
   it('keeps a sample before the window when progress is sparse', () => {
     const c = clock();
     const meter = new TransferMeter(c.now);
-    meter.sample(0);
     c.advance(10_000);
     expect(meter.sample(50_000)).toBe(5000);
   });
@@ -45,8 +53,9 @@ describe('TransferMeter', () => {
   it('never reports a negative speed', () => {
     const c = clock();
     const meter = new TransferMeter(c.now);
-    meter.sample(5000);
     c.advance(1000);
+    meter.sample(5000);
+    c.advance(4000);
     expect(meter.sample(4000)).toBe(0);
   });
 

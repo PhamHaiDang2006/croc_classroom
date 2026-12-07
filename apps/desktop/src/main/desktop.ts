@@ -19,7 +19,7 @@ import {
   type UserCryptoKey,
 } from '@croc-classroom/shared';
 import { createCrocEngine } from '@croc-classroom/croc-engine';
-import { ClientError, RestClient, serverOrigin } from './rest.js';
+import { assertCompatibleServer, ClientError, RestClient, serverOrigin } from './rest.js';
 import { exists, LocalFiles, writeAtomic } from './files.js';
 import { Jobs, type CryptoContext } from './jobs.js';
 import {
@@ -102,6 +102,7 @@ export class Desktop {
       try {
         const data = JSON.parse(safeStorage.decryptString(await readFile(this.saved)));
         const api = new RestClient(serverOrigin(data.origin), data.token);
+        await assertCompatibleServer(api);
         const user = await api.call('me');
         await this.open(api, user);
       } catch (e) {
@@ -247,6 +248,7 @@ export class Desktop {
     this.changing = true;
     try {
       const api = new RestClient(serverOrigin(origin));
+      await assertCompatibleServer(api);
       const session = SessionSchema.parse(await login(api));
       await this.open(new RestClient(api.origin, session.token), session.user);
       this.startupError = undefined;
