@@ -56,15 +56,10 @@ try{
   await gv.call('settings.update',{seedingEnabled:false});
   await writeFile(join(src,'đề.txt'),'Đề kiểm tra');
   const {selectionId}=await gv.choose('dialog.pickPayload',src,{mode:'directory'});
-  // The local fixture explicitly trusts this student's key; this does not test out-of-band verification UX.
-  const verifiedFingerprints=(await gv.call('crypto.roster')).students.map(({userId,fingerprint})=>({userId,fingerprint}));
-  const {assignment,operationId}=await gv.call('assignments.create',{selectionId,title:'Bài thật',description:'',deadlineAt:null,verifiedFingerprints});
+  const {assignment,operationId}=await gv.call('assignments.create',{selectionId,title:'Bài thật',description:'',deadlineAt:null});
   await gv.done(operationId);
   const assignmentId=assignment.id;
-  // Treat the lecturer's local key fingerprint as the test's out-of-band trust fixture.
-  const expectedFingerprint=(await gv.call('crypto.status')).fingerprint;
-  assert.ok(expectedFingerprint);
-  await sv.call('student.join',{codePhrase:assignment.codePhrase,expectedFingerprint});
+  await sv.call('student.join',{codePhrase:assignment.codePhrase});
   // Hold the only worker slot with an unfulfilled upload. The sender cannot publish it.
   const login=await fetch(url+'/auth/login',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({role:'lecturer',username:'teacher',password})});
   assert.equal(login.status,200);

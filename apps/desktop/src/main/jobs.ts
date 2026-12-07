@@ -26,7 +26,6 @@ import { TransferMeter } from './transfer-meter.js';
 export interface CryptoContext {
   identity?: CryptoIdentity;
   ownKey?: UserCryptoKey;
-  trustedFingerprint(userId: string): string | undefined;
 }
 
 interface Job {
@@ -280,7 +279,7 @@ export class Jobs {
           let workDir = dir;
           let workManifest = manifest;
           if (encryption) {
-            this.assertTrustedPayload(encryption);
+            this.assertKeys();
             plaintextDir = join(this.files.temp, `decrypted-${randomUUID()}`);
             workManifest = await this.decryptPayload(
               this.requireIdentity(),
@@ -338,7 +337,7 @@ export class Jobs {
           if (!row.latest || (await this.version(assignmentId, row.student)) === row.latest.version) continue;
           const { submission, ticket } = await this.api.call('collect', row.latest.submissionId);
           const descriptor = submission.encryption;
-          if (descriptor) this.assertTrustedPayload(descriptor);
+          if (descriptor) this.assertKeys();
           const { operationId } = this.start('collect', assignmentId, async (job) => {
             const dir = await mkdtemp(join(this.files.temp, 'collect-'));
             let plaintextDir: string | undefined;
@@ -378,10 +377,11 @@ export class Jobs {
         await this.collect(assignmentId);
     }
   }
-  private assertTrustedPayload(payload: EncryptedPayload): void {
-    if (this.crypto.trustedFingerprint(payload.authorId) !== payload.authorFingerprint) {
-      throw new ClientError('KEY_FINGERPRINT_MISMATCH', 'Fingerprint người gửi chưa được xác minh trên kênh độc lập.');
-    }
+  /**
+   * Cần khóa riêng của máy này trước khi tải gói mã hóa về. Khóa của người gửi lấy theo máy chủ
+   * (D-016): máy chủ đã kiểm descriptor khớp khóa đã đăng ký, app chỉ kiểm chữ ký khi giải mã.
+   */
+  private assertKeys(): void {
     if (!this.crypto.identity || !this.crypto.ownKey)
       throw new ClientError('KEY_STORE_UNAVAILABLE', 'Hãy khôi phục khóa mã hóa từ bản sao lưu.');
   }

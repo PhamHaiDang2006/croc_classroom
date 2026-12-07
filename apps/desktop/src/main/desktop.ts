@@ -47,8 +47,6 @@ interface Account {
   ws: Connection;
   abort: AbortController;
   crypto: CryptoContext;
-  trustPins: Map<string, string>;
-  trustFile: string;
 }
 
 const CryptoIdentitySchema = z.object({
@@ -145,10 +143,6 @@ export class Desktop {
     if (row.encryption === null) await account.files.rememberContents(row.id, row.manifest);
     return withContents(row, await account.files.contents(row.id));
   }
-  private async persistTrustPin(account: Account, userId: string, fingerprint: string) {
-    account.trustPins.set(userId, Sha256HexSchema.parse(fingerprint));
-    await writeAtomic(account.trustFile, JSON.stringify(Object.fromEntries(account.trustPins)));
-  }
   private async open(login: RestClient, userInfo: User) {
     const user = UserSchema.parse(userInfo);
     const abort = new AbortController();
@@ -164,12 +158,8 @@ export class Desktop {
     const root = join(this.root, 'accounts', key);
     await mkdir(root, { recursive: true });
     const identityFile = join(root, 'crypto-identity.bin');
-    const trustFile = join(root, 'trusted-fingerprints.json');
-    const trustPins = new Map<string, string>();
-    if (await exists(trustFile)) {
-      const savedPins = z.record(z.string(), Sha256HexSchema).parse(JSON.parse(await readFile(trustFile, 'utf8')));
-      for (const [userId, fingerprint] of Object.entries(savedPins)) trustPins.set(userId, fingerprint);
-    }
+    // Bỏ xác minh fingerprint (D-016): xóa danh sách khóa đã ghim của bản 0.2.0 trước đó nếu có.
+    await rm(join(root, 'trusted-fingerprints.json'), { force: true });
     let identity: CryptoIdentity | undefined;
     if ((await exists(identityFile)) && this.canStoreKeys()) {
       try {
@@ -213,7 +203,6 @@ export class Desktop {
     const crypto: CryptoContext = {
       identity,
       ownKey,
-      trustedFingerprint: (userId) => trustPins.get(userId),
     };
     for (const entry of await readdir(root, { withFileTypes: true })) {
       if (entry.isDirectory() && /^session-[a-zA-Z0-9]{6}$/.test(entry.name))
@@ -245,7 +234,7 @@ export class Desktop {
         }).show();
       },
     ) : undefined;
-    this.account = { api, user, files, jobs, ws, abort, reminders, crypto, trustPins, trustFile };
+    this.account = { api, user, files, jobs, ws, abort, reminders, crypto };
     await reminders?.restore();
     this.settings = { ...this.settings, serverUrl: api.origin };
     await writeAtomic(this.prefs, JSON.stringify(this.settings));
@@ -364,20 +353,6 @@ export class Desktop {
       a.crypto.ownKey = ownKey;
       return { fingerprint: identity.fingerprint };
     },
-    'crypto.roster': async () => {
-      const a = this.current;
-      const [{ keys }, { students }] = await Promise.all([
-        a.api.call('studentCryptoKeys'),
-        a.api.call('listStudents'),
-      ]);
-      return {
-        students: keys.map((key) => {
-          const student = students.find((item) => item.id === key.userId);
-          if (!student) throw new ClientError('KEY_FINGERPRINT_MISMATCH', 'Roster khóa không khớp danh sách sinh viên hiện tại.');
-          return { userId: key.userId, mssv: student.mssv, fullName: student.fullName, fingerprint: key.fingerprint };
-        }),
-      };
-    },
     'settings.get': async () => this.visibleSettings(),
     'settings.update': async (p) => {
       const { deadlineReminders, ...device } = p;
@@ -456,23 +431,15 @@ export class Desktop {
       return Promise.all(assignments.map(async (row) => withContents(row, await a.files.contents(row.id))));
     },
     'assignments.get': async (p) => this.contentsOf(this.current, await this.current.api.call('getAssignment', p.assignmentId)),
-    'assignments.create': async ({ selectionId, verifiedFingerprints, ...info }) => {
+    'assignments.create': async ({ selectionId, ...info }) => {
       const a = this.current;
       const { dir, manifest } = a.files.selected(selectionId);
       assertPayloadLimits(manifest, a.jobs.config.limits.maxManifestFiles, a.jobs.config.limits.maxAssignmentBytes);
       const identity = a.crypto.identity;
       const ownKey = a.crypto.ownKey;
       if (!identity || !ownKey) throw new ClientError('KEY_STORE_UNAVAILABLE', 'Hãy khôi phục khóa mã hóa trước khi giao bài.');
+      // Khóa công khai của SV lấy theo máy chủ, không xác minh ngoài băng (D-016).
       const { keys } = await a.api.call('studentCryptoKeys');
-      const expected = new Map(verifiedFingerprints.map((entry) => [entry.userId, entry.fingerprint]));
-      if (
-        expected.size !== verifiedFingerprints.length ||
-        expected.size !== keys.length ||
-        keys.some((key) => expected.get(key.userId) !== key.fingerprint)
-      ) {
-        throw new ClientError('KEY_FINGERPRINT_MISMATCH', 'Fingerprint phải được xác minh độc lập cho toàn bộ sinh viên đang kích hoạt.');
-      }
-      for (const key of keys) await this.persistTrustPin(a, key.userId, key.fingerprint);
       const staged = join(a.files.root, 'uploads', `.staging-${randomUUID()}`);
       try {
         const encryption = await sealPayload(identity, a.user.id, [ownKey, ...keys], dir, staged);
@@ -529,13 +496,8 @@ export class Desktop {
       await this.current.jobs.collect(p.assignmentId);
       return null;
     },
-    'student.join': async ({ expectedFingerprint, ...p }) => {
+    'student.join': async (p) => {
       const a = this.current;
-      const lecturerKey = CryptoKeyResponseSchema.parse(await a.api.call('lecturerCryptoKey'));
-      if (lecturerKey.fingerprint !== expectedFingerprint) {
-        throw new ClientError('KEY_FINGERPRINT_MISMATCH', 'Fingerprint giảng viên không khớp. Hãy xác minh qua kênh độc lập.');
-      }
-      await this.persistTrustPin(a, lecturerKey.userId, lecturerKey.fingerprint);
       return this.contentsOf(a, await a.api.call('join', undefined, p));
     },
     'student.listAssignments': async () => {
@@ -565,10 +527,8 @@ export class Desktop {
       const identity = a.crypto.identity;
       const ownKey = a.crypto.ownKey;
       if (!identity || !ownKey) throw new ClientError('KEY_STORE_UNAVAILABLE', 'Hãy khôi phục khóa mã hóa trước khi nộp bài.');
+      // Khóa công khai của GV lấy theo máy chủ, không xác minh ngoài băng (D-016).
       const lecturerKey = CryptoKeyResponseSchema.parse(await a.api.call('lecturerCryptoKey'));
-      if (a.crypto.trustedFingerprint(lecturerKey.userId) !== lecturerKey.fingerprint) {
-        throw new ClientError('KEY_FINGERPRINT_MISMATCH', 'Fingerprint giảng viên chưa được xác minh qua kênh độc lập.');
-      }
       const staged = join(a.files.temp, `encrypted-submit-${randomUUID()}`);
       try {
         const encryption = await sealPayload(identity, a.user.id, [lecturerKey], dir, staged);

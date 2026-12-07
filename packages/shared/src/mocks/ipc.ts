@@ -173,17 +173,6 @@ export function createMockCrocApi(options: MockCrocApiOptions = {}): MockCrocApi
         return ok({ saved: true, phrase: 'mock-recovery-phrase-not-a-real-secret' });
       case 'crypto.importRecovery':
         return ok({ fingerprint: 'a'.repeat(64) });
-      case 'crypto.roster':
-        return requireRole('lecturer') ?? ok({
-          students: students
-            .filter((student) => student.activated && !student.disabled)
-            .map((student) => ({
-              userId: student.id,
-              mssv: student.mssv,
-              fullName: student.fullName,
-              fingerprint: 'b'.repeat(64),
-            })),
-        });
 
 
       case 'settings.get':

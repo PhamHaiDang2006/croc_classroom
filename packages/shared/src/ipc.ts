@@ -1,7 +1,6 @@
 import { z } from 'zod';
 import { CodePhraseInputSchema } from './code-phrase.js';
 import { IdSchema, TimestampSchema } from './common.js';
-import { Sha256HexSchema } from './manifest.js';
 import type {
   ActivationCodeIssued,
   LecturerAssignment,
@@ -116,7 +115,6 @@ export const ipcInputSchemas = {
   'crypto.status': NoInput,
   'crypto.exportRecovery': NoInput,
   'crypto.importRecovery': z.object({ phrase: z.string().min(20).max(200) }),
-  'crypto.roster': NoInput,
 
   'settings.get': NoInput,
   'settings.update': z.object({
@@ -144,7 +142,6 @@ export const ipcInputSchemas = {
     description: DescriptionSchema,
     deadlineAt: TimestampSchema.nullable(),
     selectionId: z.string().min(1),
-    verifiedFingerprints: z.array(z.object({ userId: IdSchema, fingerprint: Sha256HexSchema })).max(100),
   }),
   'assignments.retryUpload': AssignmentIdInput,
   'assignments.update': z.object({ assignmentId: IdSchema, changes: UpdateAssignmentRequestSchema }),
@@ -153,7 +150,7 @@ export const ipcInputSchemas = {
   'submissions.list': AssignmentIdInput,
   'submissions.collectNow': z.object({ assignmentId: IdSchema.optional() }),
 
-  'student.join': z.object({ codePhrase: CodePhraseInputSchema, expectedFingerprint: Sha256HexSchema }),
+  'student.join': z.object({ codePhrase: CodePhraseInputSchema }),
   'student.listAssignments': NoInput,
   'student.getAssignment': AssignmentIdInput,
   'student.fetch': AssignmentIdInput,
@@ -170,7 +167,6 @@ export interface IpcOutputs {
   'crypto.status': { fingerprint: string | null; recoveryRequired: boolean };
   'crypto.exportRecovery': { saved: boolean; phrase: string | null };
   'crypto.importRecovery': { fingerprint: string };
-  'crypto.roster': { students: { userId: string; mssv: string; fullName: string; fingerprint: string }[] };
 
   'settings.get': AppSettings;
   'settings.update': AppSettings;

@@ -73,4 +73,5 @@ Bản này triển khai phạm vi desktop của B trực tiếp trên nền hợ
   - AppImage đã mở được trên Ubuntu 24.04 (cần FUSE 2 hoặc `--appimage-extract-and-run`): màn hình
     đăng nhập, `app.getVersion()` 0.2.0, có `main.log`.
   - Bộ cài Windows chưa chạy thử trên máy Windows.
-
+- **Bỏ xác minh fingerprint (D-016, cùng ngày):** không còn ô nhập fingerprint khi giao đề và khi
+  tham gia bài; app tin khóa máy chủ trả. Kênh IPC `crypto.roster` bị bỏ. A cần review phần renderer.

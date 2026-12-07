@@ -209,6 +209,18 @@ thay đổi các yêu cầu đã chốt ở đó.
   `unhandledRejection` không đổi hành vi vì tiến trình chính Electron chỉ cảnh báo (đã thử).
 - Chưa có nút mở thư mục log trong giao diện; người dùng tự mở theo đường dẫn ở README của main.
 
+### D-016 — Bỏ xác minh fingerprint ngoài băng (thay một phần D-012)
+
+- 2026-12-07 · Người dùng chọn bỏ hẳn: GV không nhập fingerprint từng SV khi giao đề, SV không nhập
+  fingerprint GV khi tham gia; app luôn tin public key máy chủ trả, không ghim khóa (file
+  `trusted-fingerprints.json` cũ bị xóa khi đăng nhập).
+- Lý do: lớp nhỏ, nhập 64 ký tự hex cho từng người mỗi lần giao bài quá nặng so với rủi ro.
+- Đánh đổi: ai chiếm được máy chủ có thể thay public key của một người để đọc đề và bài nộp gửi
+  sau đó. Vẫn giữ: nội dung trên VPS là ciphertext, chữ ký descriptor, kiểm khóa khớp fingerprint
+  trong gói, máy chủ kiểm khóa đã đăng ký và roster người nhận.
+- Đã cân nhắc "tin lần đầu, chặn khi khóa đổi" (TOFU); người dùng không chọn.
+- Vẫn còn: mọi SV đã kích hoạt phải đăng nhập app một lần (đăng ký khóa) trước khi GV giao đề.
+
 ## Mẫu ghi một quyết định
 
 - Mã / ngày / trạng thái: đề xuất, đã thống nhất hoặc thay thế.

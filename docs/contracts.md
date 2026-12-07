@@ -38,7 +38,7 @@ triển khai phần phụ thuộc vào một nhóm hợp đồng khi cột "Revi
 | v1 (bổ sung nội bộ server, M2) | 2026-11-17 | `C/Backend` | `TransferOutcomeHandler.onFetchVerified`; port `SeedingStats`; cột `assignments.storage_ref` (migration 2) | Chờ D review |
 | v1 (sửa nội bộ server, M3) | 2026-11-17 | `C/Backend` | Khoá "một vé chưa kết thúc" theo từng loại vé; `onSubmissionStored` bỏ `manifestHash` (C tự tính), trả `supersededStorageRefs`, C chuyển vé sang `xong`; D ghi vé vào `tickets` khi mở | Chờ D review |
 | v1 (bổ sung, tương thích) | 2026-11-30 | `maybe-final` | `POST /tickets/:id/sender-ready`; `TicketInfo.senderReady`; `Transfer.onReady` trong croc-engine. Bên nhận chỉ chạy croc sau khi bên gửi đã vào phòng relay (croc 10.7.0 hỏng bắt tay nếu bên nhận vào trước). Xem D-011 | Chờ B/D review |
-| v2 | 2026-11-30 | `maybe-final` | Mã hóa payload đầu-cuối lấy từ `D_role` (`c22f204`), bỏ phần tài khoản vận hành: endpoint khóa công khai, `encryption` thay `manifest` khi tạo bài/nộp bài, descriptor trong DTO bài/thu bài, IPC `crypto.*`, `verifiedFingerprints`, `expectedFingerprint`, migration 4. IPC `TransferEvent` thêm `bytesPerSecond`, `transferStats` (tùy chọn). Xem D-012, D-013 | Người dùng giao tính năng; chờ A/B/D review |
+| v2 | 2026-11-30 | `maybe-final` | Mã hóa payload đầu-cuối lấy từ `D_role` (`c22f204`), bỏ phần tài khoản vận hành: endpoint khóa công khai, `encryption` thay `manifest` khi tạo bài/nộp bài, descriptor trong DTO bài/thu bài, IPC `crypto.*`, `verifiedFingerprints`, `expectedFingerprint` (bỏ ở D-016), migration 4. IPC `TransferEvent` thêm `bytesPerSecond`, `transferStats` (tùy chọn). Xem D-012, D-013 | Người dùng giao tính năng; chờ A/B/D review |
 
 `CONTRACT_VERSION` trong `packages/shared/src/constants.ts` phải khớp bảng này; `/health` trả về số này.
 
@@ -91,8 +91,11 @@ Kết quả chạy với mock không chứng minh luồng thật. Thông tin đ�
   (AES-256-GCM); descriptor ký Ed25519; khóa dữ liệu bọc cho từng người nhận bằng
   X25519 + HKDF-SHA256. Server chỉ lưu manifest ciphertext, kiểm tra key đã đăng ký, chữ ký,
   fingerprint và roster nhưng không thể kiểm tra manifest plaintext.
-- Khóa riêng chỉ ở desktop (Electron `safeStorage`); fingerprint phải xác minh ngoài băng
-  trước khi tin public key. Private key và recovery phrase không đi qua API hay log server.
+- Khóa riêng chỉ ở desktop (Electron `safeStorage`). Private key và recovery phrase không đi
+  qua API hay log server.
+- Từ D-016, client tin public key mà server trả, không xác minh fingerprint ngoài băng và không
+  ghim khóa. IPC bỏ `verifiedFingerprints` (`assignments.create`), `expectedFingerprint`
+  (`student.join`) và kênh `crypto.roster`.
 - Tiêu đề/mô tả bài, tài khoản, thời điểm và metadata truyền tải vẫn hiển thị với server.
 - Client từ chối giải mã khi thiếu wrapped key, sai fingerprint/chữ ký hoặc xác thực
   ciphertext thất bại. SV kích hoạt sau lúc phát hành không join được bài đã mã hóa.

@@ -393,7 +393,6 @@ function Workspace({
   const [students, setStudents] = useState<Student[]>([]);
   const [settings, setSettings] = useState<AppSettings | null>(null);
   const [cryptoStatus, setCryptoStatus] = useState<{ fingerprint: string | null; recoveryRequired: boolean } | null>(null);
-  const [cryptoRoster, setCryptoRoster] = useState<{ userId: string; mssv: string; fullName: string; fingerprint: string }[]>([]);
   const [recoveryPhrase, setRecoveryPhrase] = useState<string | null>(null);
   const [importPhrase, setImportPhrase] = useState("");
   const [transfers, setTransfers] = useState<Record<string, TransferEvent>>({});
@@ -611,10 +610,6 @@ function Workspace({
     const data = new FormData(e.currentTarget);
     await run(async () => {
       if (!selection) throw new Error("Hãy chọn bộ file đề bài trước.");
-      const verifiedFingerprints = cryptoRoster.map((student) => ({
-        userId: student.userId,
-        fingerprint: String(data.get(`fingerprint-${student.userId}`) ?? "").trim().toLowerCase(),
-      }));
       const deadline = String(data.get("deadline") ?? "");
       const result = await unwrap(
         api.invoke("assignments.create", {
@@ -622,7 +617,6 @@ function Workspace({
           description: String(data.get("description")),
           deadlineAt: deadline ? new Date(deadline).toISOString() : null,
           selectionId: selection.selectionId,
-          verifiedFingerprints,
         }),
       );
       track(result.operationId, result.assignment.id, 'upload', result.assignment.totalSize);
@@ -716,9 +710,6 @@ function Workspace({
                 onClick={() => {
                   setSelection(null);
                   setModal("create");
-                  if (!demo) void run(async () => {
-                    setCryptoRoster((await unwrap(api.invoke("crypto.roster"))).students);
-                  });
                 }}
               >
                 + Tạo bài tập
@@ -758,10 +749,9 @@ function Workspace({
                     const codePhrase = String(
                       new FormData(e.currentTarget).get("code"),
                     );
-                    const expectedFingerprint = String(new FormData(e.currentTarget).get("fingerprint")).trim().toLowerCase();
                     void run(async () => {
                       const joined = await unwrap(
-                        api.invoke("student.join", { codePhrase, expectedFingerprint }),
+                        api.invoke("student.join", { codePhrase }),
                       );
                       await refresh();
                       setSelected(joined.id);
@@ -774,20 +764,6 @@ function Workspace({
                       id="join-code"
                       name="code"
                       placeholder="Ví dụ: sao-mai-xanh-042"
-                      required
-                    />
-                  </div>
-                  <div className="join-field join-fingerprint">
-                    <label htmlFor="join-fingerprint">Fingerprint giảng viên (xác minh qua kênh độc lập)</label>
-                    <input
-                      id="join-fingerprint"
-                      name="fingerprint"
-                      minLength={64}
-                      maxLength={64}
-                      pattern="[0-9a-fA-F]{64}"
-                      placeholder="64 ký tự hex do giảng viên cung cấp"
-                      spellCheck={false}
-                      autoComplete="off"
                       required
                     />
                   </div>
@@ -1333,7 +1309,7 @@ function Workspace({
               <div className="setting-row">
                 <div>
                   <h3>Khóa mã hóa đầu cuối</h3>
-                  <p>{cryptoStatus?.recoveryRequired ? 'Thiếu khóa cục bộ; hãy khôi phục từ bản sao lưu trước khi nhận/nộp nội dung mới.' : 'Fingerprint công khai để trao đổi và xác minh qua kênh độc lập.'}</p>
+                  <p>{cryptoStatus?.recoveryRequired ? 'Thiếu khóa cục bộ; hãy khôi phục từ bản sao lưu trước khi nhận/nộp nội dung mới.' : 'Mã nhận dạng khóa mã hóa trên máy này. Khi cài lại app, khôi phục từ bản sao lưu để giữ đúng khóa.'}</p>
                   {cryptoStatus?.fingerprint && <code>{cryptoStatus.fingerprint}</code>}
                   {!cryptoStatus?.fingerprint && <p className="error">Chưa có khóa cục bộ. Cần khôi phục khóa.</p>}
                 </div>
@@ -1517,25 +1493,6 @@ function Workspace({
                   </small>
                 )}
               </div>
-              <fieldset>
-                <legend>Xác minh fingerprint từng sinh viên đã kích hoạt</legend>
-                <p>Đối chiếu fingerprint hiển thị với giá trị nhận từ chính sinh viên qua kênh độc lập đáng tin cậy. Không xác minh bằng cách hỏi lại qua cùng máy chủ.</p>
-                {cryptoRoster.map((student) => (
-                  <label key={student.userId}>
-                    {student.fullName} · {student.mssv}
-                    <small>Fingerprint trên máy chủ: {student.fingerprint}</small>
-                    <input
-                      name={`fingerprint-${student.userId}`}
-                      minLength={64}
-                      maxLength={64}
-                      pattern="[0-9a-fA-F]{64}"
-                      placeholder="Nhập fingerprint đã xác minh"
-                      required
-                    />
-                  </label>
-                ))}
-                {cryptoRoster.length === 0 && <p>Chưa có sinh viên kích hoạt có khóa mã hóa để xác minh.</p>}
-              </fieldset>
               <button className="primary" disabled={busy || !selection}>
                 {busy ? "Đang tạo…" : "Tạo và tải đề lên"}
               </button>

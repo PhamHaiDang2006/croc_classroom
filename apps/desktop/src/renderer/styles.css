@@ -157,11 +157,8 @@ td button { margin: 2px; font-size: 13px; white-space: nowrap; }
 .status-good { color: #276647; }
 .delete-action { margin-top: 16px; color: var(--danger); }
 .join-form { display: flex; flex-direction: row; flex-wrap: wrap; align-items: flex-end; gap: 12px; margin-bottom: 24px; }
-.join-field { display: flex; flex-direction: column; gap: 6px; flex: 1 1 220px; min-width: 0; }
-.join-field.join-fingerprint { flex: 2 1 360px; }
+.join-field { display: flex; flex-direction: column; gap: 6px; flex: 0 1 360px; min-width: 0; }
 .join-field input { width: 100%; }
-.join-fingerprint input { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 14px; }
-.join-fingerprint input::placeholder { font-family: "Be Vietnam Pro", sans-serif; }
 .join-form label { font-size: 14px; }
 .join-form > button { flex: none; min-height: 44px; }
 .join-form small { flex-basis: 100%; color: var(--muted); }

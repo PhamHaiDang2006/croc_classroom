@@ -37,7 +37,7 @@ describe('mock IPC (MOCK — không chứng minh luồng thật)', () => {
 
   it('kiểm tra đầu vào như main process', async () => {
     const api = createMockCrocApi({ ...fast, loggedInAs: 'student' });
-    const result = await api.invoke('student.join', { codePhrase: 'khong hop le', expectedFingerprint: 'a'.repeat(64) });
+    const result = await api.invoke('student.join', { codePhrase: 'khong hop le' });
     expect(result.ok).toBe(false);
     expect(!result.ok && result.error.code).toBe('INVALID_INPUT');
   });
@@ -46,7 +46,6 @@ describe('mock IPC (MOCK — không chứng minh luồng thật)', () => {
     const api = createMockCrocApi({ ...fast, loggedInAs: 'student' });
     const joined = await api.invoke('student.join', {
       codePhrase: fixtureCredentials.codePhrase.toUpperCase(),
-      expectedFingerprint: 'a'.repeat(64),
     });
     expect(joined.ok).toBe(true);
 
