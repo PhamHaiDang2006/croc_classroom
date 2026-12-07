@@ -40,3 +40,32 @@ Bản này triển khai phạm vi desktop của B trực tiếp trên nền hợ
   hiện dòng số đo sau khi nhận đề; mock không chứng minh luồng thật.
 - **Chưa làm:** chưa chạy app Electron với server và relay thật trên nhánh này, chưa thử đa máy qua
   VPS với dữ liệu mã hóa, chưa đóng gói bản mới. A cần review IPC `crypto.*` và hai trường tốc độ.
+
+## Cập nhật 2026-12-07: lên `main`, phiên bản 0.2.0, VPS mới
+
+- **Đã code (trên `main`, chưa push):**
+  - Lấy mã hóa đầu-cuối và tốc độ truyền từ `maybe-final` (`0fea615`).
+  - Sửa bộ đo tốc độ khi croc báo tiến trình theo cụm.
+  - Kiểm `contractVersion` của máy chủ trước khi đăng nhập (`SERVER_INCOMPATIBLE`).
+  - Hiện số file thật của đề và biên nhận đã mã hóa: IPC thêm `filesHidden`, xem D-014.
+  - Log tiến trình chính `logs/main.log`, xem D-015.
+  - Sửa bố cục form tham gia bài và cảnh báo GSAP (phần renderer, A cần review).
+  - Nâng `apps/desktop` lên **0.2.0**: không làm việc với server v1, và desktop 0.1.1 không làm việc
+    với server v2.
+- **Đã test (Linux x64, Node 24.21.0):**
+  - `npm run check`: 27 file, 335 test đạt. UI test renderer 7/7.
+  - `tests/e2e/classroom.mjs` (relay, server, hai app Electron thật trên một máy) đạt 21/22 lần.
+    Lần lỗi duy nhất là app GV tự thoát lúc thu bài, chưa tái hiện được; log D-015 dùng để bắt lần sau.
+  - Kịch bản e2e cần `tests/e2e/keystore.cjs` để Playwright không tắt kho khóa hệ điều hành.
+  - Chạy app thật bằng tay qua relay cục bộ: đề 200 MB và bài nộp 2 file mã hóa đúng; GV và SV thấy
+    đúng số file và tốc độ.
+- **Đã triển khai:** VPS CloudFly `103.179.172.232` (1 vCPU, 1 GB RAM, 20 GB SSD, Ubuntu 24.04, thêm
+  2 GB swap), `https://103-179-172-232.sslip.io`, mã nguồn ở `/opt/croc_classroom`.
+  - `/health` trả 200 với TLS hợp lệ, `contractVersion` 2.
+  - Năm cổng relay 9009–9013 mở từ ngoài.
+  - Ba container dùng khoảng 80 MB RAM lúc rảnh.
+- **Chưa làm:**
+  - Tài khoản giảng viên trên VPS (người dùng tự tạo và đặt mật khẩu).
+  - Chưa truyền file thật qua VPS, chưa thử nhiều máy, nhiều hệ điều hành hay mạng trường.
+  - Chưa đóng gói bộ cài 0.2.0.
+

@@ -14,9 +14,14 @@ Thiết kế: mục 5, 7.1, 13 và 14 trong [system-design.md](../docs/system-de
 
 ## Yêu cầu
 
-- Docker Engine và Docker Compose plugin trên VPS.
-- VPS tối thiểu 2 vCPU, 2 GB RAM, 40 GB SSD; dung lượng/băng thông thực tế cần
-  xác nhận bằng thử tải.
+- Docker Engine và Docker Compose plugin trên VPS. Trên Ubuntu 24.04 có thể cài từ kho của
+  Ubuntu: `apt-get install docker.io docker-compose-v2`.
+- Cấu hình VPS cho tới 100 SV và đề 1 GB (system-design mục 13): 2 vCPU, 2 GB RAM, 40 GB SSD.
+  Lớp nhỏ (khoảng 10 người, file nhỏ) chạy được trên 1 vCPU, 1 GB RAM, 20 GB SSD (đã triển khai
+  2026-12-07):
+  - Ba container dùng khoảng 80 MB RAM lúc rảnh.
+  - Bước build image trên VPS cần nhiều RAM hơn, nên tạo swap 2 GB trước khi build.
+  - Băng thông thực tế vẫn cần xác nhận bằng thử tải.
 - Domain trỏ về VPS. Caddy tự cấp TLS cho HTTPS; reverse proxy hỗ trợ WSS.
 - Mở TCP 80/443 và TCP các cổng relay đã cấu hình; UDP 443 được mở cho HTTP/3
   của Caddy, không bắt buộc cho croc.

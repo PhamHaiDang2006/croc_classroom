@@ -217,7 +217,7 @@ Kết quả chạy với mock không chứng minh luồng thật. Thông tin đ�
 | Lượt truyền treo giữ slot VPS đến hết hạn (đề 1 GB ≈ 2,9 giờ) | Chưa đề xuất | Huỷ khi tiến trình không tăng sau một khoảng thời gian | D, B |
 | Định dạng code croc và cách relay chia phòng | `CrocEngine.generateCode()` | B kiểm chứng với croc 10.7.0 khi nhiều lượt chạy song song | B |
 | Tiêu chí hiệu năng và thử LAN thật | Chưa đề xuất | Con số đo được | Cả nhóm |
-| Review contract v2 (E2EE, số đo tốc độ) và thử đa máy/VPS | Đã có trong `maybe-final`, chưa commit | Review A/B/D; E2E qua VPS với dữ liệu mã hóa | A, B, D |
+| Review contract v2 (E2EE, số đo tốc độ, `filesHidden`) và thử đa máy/VPS | Đã có trên `main` (2026-12-07, chưa push); server v2 đã chạy trên VPS `103-179-172-232.sslip.io` | Review A/B/D; E2E qua VPS với dữ liệu mã hóa | A, B, D |
 
 ## Quy trình thay đổi
 
