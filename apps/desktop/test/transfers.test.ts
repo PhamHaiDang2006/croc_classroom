@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { it, expect, vi } from 'vitest';
 import { createLoopbackEngine } from '@croc-classroom/croc-engine/testing';
 import type { TransferEvent } from '@croc-classroom/shared';
-import { fixtureClientConfig, fixtureIssuedTicket, fixtureManifest, fixtureTicketInfo } from '@croc-classroom/shared/fixtures';
+import { fixtureClientConfig, fixtureIssuedTicket, fixtureTicketInfo } from '@croc-classroom/shared/fixtures';
 import { Jobs } from '../src/main/jobs.js';
 import { LocalFiles } from '../src/main/files.js';
 import { RestClient } from '../src/main/rest.js';
@@ -42,7 +42,6 @@ it.each([true, false])(
         (e) => events.push(e),
         () => {},
         () => [],
-        {},
       );
       const input = join(dir, 'input'),
         output = join(dir, 'output');
@@ -55,7 +54,7 @@ it.each([true, false])(
         outDir: output,
         timeoutMs: 10000,
       });
-      const { operationId } = jobs.submit(ticket, input, fixtureManifest);
+      const { operationId } = jobs.submit(ticket, input);
       await jobs.running.get(operationId)!.done;
       expect((await receiver.done).ok).toBe(true);
       expect(events.at(-1)?.phase).toBe(withReceipt ? 'succeeded' : 'failed');
@@ -66,10 +65,6 @@ it.each([true, false])(
       expect(measured.at(-1)!.transferStats!.durationMs).toBeGreaterThan(0);
       expect(measured.at(-1)!.transferStats!.averageBytesPerSecond).toBeGreaterThan(0);
       expect(events.some((e) => e.phase === 'transferring' && e.transferStats)).toBe(false);
-      // Biên nhận chỉ có số liệu gói mã hóa; danh sách file thật được nhớ theo mã bài nộp.
-      expect(await files.contents(fixtureTicketInfo.receipt!.submissionId, 'submission')).toEqual(
-        withReceipt ? fixtureManifest : undefined,
-      );
       if (withReceipt) {
         expect(events.at(-1)?.receipt).toEqual(info.receipt);
         expect(JSON.parse(await readFile(join(dir, 'receipts', ticket.assignmentId), 'utf8'))).toEqual(
@@ -95,7 +90,6 @@ function harness(dir: string) {
     (e) => events.push(e),
     () => {},
     () => [],
-    {},
   );
   return { api, engine, events, jobs };
 }
@@ -121,7 +115,7 @@ it('sender reports sender-ready once croc holds the relay room', async () => {
     await mkdir(input);
     await mkdir(output);
     await writeFile(join(input, 'answer'), 'payload');
-    const { operationId } = jobs.submit(ticket, input, fixtureManifest);
+    const { operationId } = jobs.submit(ticket, input);
     // The receiver (VPS in production) joins only after the report, as the server enforces.
     await vi.waitFor(() => expect(calls).toContain('ticketSenderReady'));
     const receiver = engine.receive({ relay: fixtureClientConfig.relay, code: ticket.crocCode, outDir: output, timeoutMs: 10000 });

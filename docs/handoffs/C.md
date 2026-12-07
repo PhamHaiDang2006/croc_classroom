@@ -184,3 +184,4 @@ SQLite `synchronous = NORMAL` có thể mất biên nhận khi mất điện; kh
   sai, SV kích hoạt muộn và callback upload/nộp ràng buộc manifest ciphertext.
 - **Chưa làm:** chưa chạy với CSDL đã triển khai. CSDL nào đã chạy migration 5 của `D_role` sẽ bị
   từ chối khi khởi động. Chưa có review của A/B/D cho contract v2.
+- **2026-12-07:** phần mã hóa ở trên đã được gỡ (D-017); server về hợp đồng v1, giữ migration 4.

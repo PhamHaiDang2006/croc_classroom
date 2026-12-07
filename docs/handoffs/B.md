@@ -75,3 +75,6 @@ Bản này triển khai phạm vi desktop của B trực tiếp trên nền hợ
   - Bộ cài Windows chưa chạy thử trên máy Windows.
 - **Bỏ xác minh fingerprint (D-016, cùng ngày):** không còn ô nhập fingerprint khi giao đề và khi
   tham gia bài; app tin khóa máy chủ trả. Kênh IPC `crypto.roster` bị bỏ. A cần review phần renderer.
+- **Gỡ mã hóa đầu-cuối (D-017, cùng ngày):** server, shared và desktop về hợp đồng v1; desktop bỏ
+  `encryption.ts`, khóa và sao lưu khóa, `filesHidden`. Giữ đo tốc độ, kiểm phiên bản máy chủ, log.
+  Kịch bản e2e không còn cần `keystore.cjs`.

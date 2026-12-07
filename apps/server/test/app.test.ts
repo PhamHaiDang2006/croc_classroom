@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { ApiErrorBodySchema, CONTRACT_VERSION, defineEndpoint, HealthSchema, IdSchema } from '@croc-classroom/shared';
+import { ApiErrorBodySchema, defineEndpoint, HealthSchema, IdSchema } from '@croc-classroom/shared';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { registerEndpoint } from '../src/http/route.js';
@@ -60,7 +60,7 @@ describe('GET /health', () => {
     ({ app } = await testApp());
     const res = await app.inject({ method: 'GET', url: '/health' });
     expect(res.statusCode).toBe(200);
-    expect(HealthSchema.parse(res.json())).toMatchObject({ status: 'ok', contractVersion: CONTRACT_VERSION });
+    expect(HealthSchema.parse(res.json())).toMatchObject({ status: 'ok', contractVersion: 1 });
   });
 });
 

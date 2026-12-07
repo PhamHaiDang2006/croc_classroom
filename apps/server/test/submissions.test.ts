@@ -9,17 +9,7 @@ import {
 } from '@croc-classroom/shared';
 import { fixtureManifest, fixtureSubmissionManifest } from '@croc-classroom/shared/fixtures';
 import { manifestHash } from '@croc-classroom/shared/node';
-import {
-  activatedStudents,
-  assignmentRecipients,
-  ciphertextManifestFor,
-  fixtureCipherManifest,
-  serverHarness,
-  signedEncryptedPayload,
-  DAY,
-  MINUTE,
-  type AccountsHarness,
-} from './helpers.js';
+import { activatedStudents, serverHarness, DAY, MINUTE, type AccountsHarness } from './helpers.js';
 
 let h: AccountsHarness;
 afterEach(async () => {
@@ -41,14 +31,9 @@ async function setup(options: { env?: Record<string, string>; deadline?: string 
   h = await serverHarness(options.env ? { env: options.env } : {});
   const gv = await h.loginLecturer();
   const sv = await activatedStudents(h, gv, ['20210001', '20210002', '20210003']);
-  const lecturerId = (h.db.prepare("SELECT id FROM users WHERE role = 'lecturer'").get() as { id: string }).id;
   const created = await h.call('POST', '/assignments', {
     token: gv,
-    body: {
-      title: 'Bài 1',
-      deadlineAt: options.deadline === undefined ? DEADLINE : options.deadline,
-      encryption: signedEncryptedPayload(h, lecturerId, assignmentRecipients(h, lecturerId)),
-    },
+    body: { title: 'Bài 1', deadlineAt: options.deadline === undefined ? DEADLINE : options.deadline, manifest: fixtureManifest },
   });
   const { id, codePhrase } = created.json().assignment;
   await h.outcomes.onUploadStored({ ticketId: h.issuer.issued[0]!.ticketId, assignmentId: id, storageRef: `a/${id}`, verifiedAt: h.clock.now().toISOString() });
@@ -59,20 +44,16 @@ async function setup(options: { env?: Record<string, string>; deadline?: string 
 }
 
 async function submit(w: World, mssv: string, manifest: Manifest = fixtureSubmissionManifest) {
-  const lecturerId = (h.db.prepare("SELECT id FROM users WHERE role = 'lecturer'").get() as { id: string }).id;
-  const encryption = signedEncryptedPayload(h, w.sv[mssv]!.id, [lecturerId], ciphertextManifestFor(manifest));
-  return h.call('POST', `/assignments/${w.assignmentId}/submit`, { token: w.sv[mssv]!.token, body: { encryption } });
+  return h.call('POST', `/assignments/${w.assignmentId}/submit`, { token: w.sv[mssv]!.token, body: { manifest } });
 }
 
 /** Giả lập worker của D: đã nhận và xác minh bài nộp của vé này. */
-function stored(w: World, mssv: string, ticketId: string, manifestOverride?: Manifest) {
-  const row = h.db.prepare('SELECT encryption_json FROM tickets WHERE id = ?').get(ticketId) as { encryption_json: string | null } | undefined;
-  const encryption = row?.encryption_json ? JSON.parse(row.encryption_json) as { ciphertextManifest: Manifest } : null;
+function stored(w: World, mssv: string, ticketId: string, manifest: Manifest = fixtureSubmissionManifest) {
   return h.outcomes.onSubmissionStored({
     ticketId,
     assignmentId: w.assignmentId,
     studentId: w.sv[mssv]!.id,
-    manifest: manifestOverride ?? encryption?.ciphertextManifest ?? fixtureCipherManifest,
+    manifest,
     storageRef: `s/${ticketId}`,
     verifiedAt: h.clock.now().toISOString(),
   });
@@ -80,9 +61,8 @@ function stored(w: World, mssv: string, ticketId: string, manifestOverride?: Man
 
 /** Xin vé + worker lưu xong → biên nhận. */
 async function submitAndStore(w: World, mssv: string, manifest: Manifest = fixtureSubmissionManifest) {
-  const response = await submit(w, mssv, manifest);
-  const ticket = response.json().ticket;
-  const result = await stored(w, mssv, ticket.ticketId);
+  const ticket = (await submit(w, mssv, manifest)).json().ticket;
+  const result = await stored(w, mssv, ticket.ticketId, manifest);
   if (!result.accepted) throw new Error('worker bị từ chối');
   return result;
 }
@@ -96,29 +76,19 @@ describe('SV xin vé nộp bài', () => {
     expect(res.statusCode).toBe(201);
     const ticket = IssuedTicketSchema.parse(res.json().ticket);
     expect(ticket).toMatchObject({ kind: 'nop_bai', assignmentId: w.assignmentId, totalBytes: 6 });
-    expect(h.issuer.issued.at(-1)?.request).toMatchObject({
-      studentId: w.sv['20210001']!.id,
-      manifest: ciphertextManifestFor(fixtureSubmissionManifest),
-    });
+    expect(h.issuer.issued.at(-1)?.request).toMatchObject({ studentId: w.sv['20210001']!.id, manifest: fixtureSubmissionManifest });
     expect(ticketStatus(ticket.ticketId)).toMatchObject({ status: 'dang_chay' });
   });
 
   it('chưa vào bài → NOT_PARTICIPANT; bài không có → NOT_FOUND; GV → FORBIDDEN', async () => {
     const w = await setup();
     expect(errorCode(await submit(w, '20210003'))).toBe('NOT_PARTICIPANT');
-    const descriptor = signedEncryptedPayload(h, w.sv['20210001']!.id, [
-      (h.db.prepare("SELECT id FROM users WHERE role = 'lecturer'").get() as { id: string }).id,
-    ], ciphertextManifestFor(fixtureSubmissionManifest));
     const missing = await h.call('POST', '/assignments/00000000-0000-4000-8000-000000009999/submit', {
       token: w.sv['20210001']!.token,
-      body: { encryption: descriptor },
+      body: { manifest: fixtureSubmissionManifest },
     });
     expect(errorCode(missing)).toBe('NOT_FOUND');
-    const byGv = await h.call('POST', `/assignments/${w.assignmentId}/submit`, {
-      token: w.gv,
-      body: { encryption: signedEncryptedPayload(h, (h.db.prepare("SELECT id FROM users WHERE role = 'lecturer'").get() as { id: string }).id,
-        [(h.db.prepare("SELECT id FROM users WHERE role = 'lecturer'").get() as { id: string }).id], ciphertextManifestFor(fixtureSubmissionManifest)) },
-    });
+    const byGv = await h.call('POST', `/assignments/${w.assignmentId}/submit`, { token: w.gv, body: { manifest: fixtureSubmissionManifest } });
     expect(errorCode(byGv)).toBe('FORBIDDEN');
   });
 
@@ -128,17 +98,8 @@ describe('SV xin vé nộp bài', () => {
     const big: Manifest = { version: 1, files: [{ path: 'video.mp4', size: 200 * 1024 * 1024 + 1, sha256: 'a'.repeat(64) }] };
     const tooBig = await submit(w, '20210001', big);
     expect([tooBig.statusCode, errorCode(tooBig)]).toEqual([413, 'PAYLOAD_TOO_LARGE']);
-    const fourFiles: Manifest = { version: 1, files: ['a', 'b', 'c', 'd'].map((p) => ({ path: `${p}.bin`, size: 1, sha256: 'a'.repeat(64) })) };
-    const invalidEncryption = signedEncryptedPayload(
-      h,
-      w.sv['20210001']!.id,
-      [(h.db.prepare("SELECT id FROM users WHERE role = 'lecturer'").get() as { id: string }).id],
-      fourFiles,
-    );
-    const tooMany = await h.call('POST', `/assignments/${w.assignmentId}/submit`, {
-      token: w.sv['20210001']!.token,
-      body: { encryption: invalidEncryption },
-    });
+    const fourFiles: Manifest = { version: 1, files: ['a', 'b', 'c', 'd'].map((p) => ({ path: `${p}.txt`, size: 1, sha256: 'a'.repeat(64) })) };
+    const tooMany = await submit(w, '20210001', fourFiles);
     expect([tooMany.statusCode, errorCode(tooMany)]).toEqual([422, 'MANIFEST_INVALID']);
     expect(h.issuer.issued.filter((t) => t.kind === 'nop_bai')).toEqual([]);
   });
@@ -151,22 +112,6 @@ describe('SV xin vé nộp bài', () => {
 });
 
 describe('worker báo đã lưu bài nộp', () => {
-  it('từ chối manifest khác với descriptor đã ký trong vé', async () => {
-    const w = await setup();
-    const ticket = (await submit(w, '20210001')).json().ticket;
-    const alteredManifest = ciphertextManifestFor({
-      version: 1,
-      files: [{ path: 'package.zip', size: 7, sha256: 'b'.repeat(64) }],
-    });
-
-    expect(await stored(w, '20210001', ticket.ticketId, alteredManifest)).toEqual({
-      accepted: false,
-      reason: 'ticket_not_active',
-    });
-    expect(h.db.prepare('SELECT COUNT(*) AS n FROM submissions').get()).toEqual({ n: 0 });
-    expect((await stored(w, '20210001', ticket.ticketId)).accepted).toBe(true);
-  });
-
   it('đúng hạn: phiên bản 1, giờ nộp = giờ xác minh, mã băm tổng do server tính; vé chuyển xong', async () => {
     const w = await setup();
     const ticket = (await submit(w, '20210001')).json().ticket;
@@ -184,7 +129,7 @@ describe('worker báo đã lưu bài nộp', () => {
         isLate: false,
         totalSize: 6,
         fileCount: 1,
-        manifestHash: manifestHash(ciphertextManifestFor(fixtureSubmissionManifest)),
+        manifestHash: manifestHash(fixtureSubmissionManifest),
       },
     });
     expect(ticketStatus(ticket.ticketId)).toMatchObject({ status: 'xong', submission_id: result.accepted && result.receipt.submissionId });
@@ -313,13 +258,7 @@ describe('GV xem và thu bài', () => {
     expect(res.statusCode).toBe(201);
     const collect = CollectTicketSchema.parse(res.json());
     expect(collect.ticket.kind).toBe('gv_thu_bai');
-    const expectedManifest = ciphertextManifestFor(fixtureManifest);
-    expect(collect.submission).toMatchObject({
-      version: 2,
-      manifest: expectedManifest,
-      manifestHash: manifestHash(expectedManifest),
-      encryption: expect.objectContaining({ version: 1 }),
-    });
+    expect(collect.submission).toMatchObject({ version: 2, manifest: fixtureManifest, manifestHash: manifestHash(fixtureManifest) });
     expect(collect.submission.student.mssv).toBe('20210001');
     expect(h.issuer.issued.at(-1)?.request).toMatchObject({ submissionId: v2.receipt.submissionId, storageRef: expect.stringMatching(/^s\//) });
     expect(ticketStatus(collect.ticket.ticketId)).toMatchObject({ status: 'dang_chay', submission_id: v2.receipt.submissionId });

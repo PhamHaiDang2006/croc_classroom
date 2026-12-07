@@ -73,22 +73,8 @@ export interface PayloadSelection {
   totalSize: number;
 }
 
-/**
- * Nội dung đề hoặc bài nộp như app thấy. Server chỉ biết gói mã hóa (một file `payload.bin`), nên app
- * thay `fileCount`, `totalSize` (và `manifest` nếu có) bằng danh sách file thật khi máy đã biết: với đề,
- * GV từ lúc tạo bài, SV sau khi nhận và giải mã đề; với biên nhận, máy SV đã nộp bản đó.
- */
-export interface AssignmentContents {
-  /** true khi danh sách file thật còn nằm trong gói mã hóa; số liệu lúc đó là của gói mã hóa. */
-  filesHidden: boolean;
-}
-export type LecturerAssignmentView = LecturerAssignment & AssignmentContents;
-export type LecturerAssignmentDetailView = LecturerAssignmentDetail & AssignmentContents;
-export type StudentAssignmentDetailView = StudentAssignmentDetail & AssignmentContents;
-export type ReceiptView = Receipt & AssignmentContents;
-
 /** Trạng thái cục bộ trên máy SV, ghép với dữ liệu server. */
-export interface StudentAssignmentView extends StudentAssignment, AssignmentContents {
+export interface StudentAssignmentView extends StudentAssignment {
   local: {
     /** Đã có bản làm bài trong thư mục làm bài. */
     hasWorkCopy: boolean;
@@ -112,9 +98,6 @@ export const ipcInputSchemas = {
   'session.login': z.object({ serverUrl: z.url(), credentials: LoginRequestSchema }),
   'session.activate': z.object({ serverUrl: z.url(), request: ActivateRequestSchema }),
   'session.logout': NoInput,
-  'crypto.status': NoInput,
-  'crypto.exportRecovery': NoInput,
-  'crypto.importRecovery': z.object({ phrase: z.string().min(20).max(200) }),
 
   'settings.get': NoInput,
   'settings.update': z.object({
@@ -164,9 +147,6 @@ export interface IpcOutputs {
   'session.login': SessionState;
   'session.activate': SessionState;
   'session.logout': SessionState;
-  'crypto.status': { fingerprint: string | null; recoveryRequired: boolean };
-  'crypto.exportRecovery': { saved: boolean; phrase: string | null };
-  'crypto.importRecovery': { fingerprint: string };
 
   'settings.get': AppSettings;
   'settings.update': AppSettings;
@@ -185,24 +165,24 @@ export interface IpcOutputs {
   'students.setDisabled': Student;
   'students.reissueActivation': ActivationCodeIssued;
 
-  'assignments.list': LecturerAssignmentView[];
-  'assignments.get': LecturerAssignmentDetailView;
+  'assignments.list': LecturerAssignment[];
+  'assignments.get': LecturerAssignmentDetail;
   /** Tiến trình tải lên theo dõi qua sự kiện `transfer` với `operationId`. */
-  'assignments.create': { assignment: LecturerAssignmentView; operationId: string };
+  'assignments.create': { assignment: LecturerAssignment; operationId: string };
   'assignments.retryUpload': { operationId: string };
-  'assignments.update': LecturerAssignmentView;
+  'assignments.update': LecturerAssignment;
   'assignments.delete': null;
 
   'submissions.list': SubmissionRowView[];
   'submissions.collectNow': null;
 
-  'student.join': StudentAssignmentDetailView;
+  'student.join': StudentAssignmentDetail;
   'student.listAssignments': StudentAssignmentView[];
-  'student.getAssignment': StudentAssignmentDetailView;
+  'student.getAssignment': StudentAssignmentDetail;
   'student.fetch': { operationId: string };
   'student.submit': { operationId: string };
   /** null nếu chưa nộp. */
-  'student.getReceipt': ReceiptView | null;
+  'student.getReceipt': Receipt | null;
 }
 
 export type IpcChannel = keyof typeof ipcInputSchemas;
@@ -236,7 +216,7 @@ export type TransferPhase =
 
 /** Số đo một lượt croc thành công, đo tại máy này (không phải số liệu server). */
 export interface TransferStats {
-  /** Số byte đã truyền qua croc (gói mã hóa nếu payload được mã hóa). */
+  /** Số byte đã truyền qua croc. */
   bytes: number;
   /** Từ lúc croc bắt đầu đến khi truyền xong; gồm cả thời gian bắt tay với relay/peer. */
   durationMs: number;

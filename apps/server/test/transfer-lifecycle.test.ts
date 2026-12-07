@@ -1,15 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { fixtureManifest } from '@croc-classroom/shared/fixtures';
 import { pendingPayloadCleanup } from '../src/ports/assignment-lifecycle.js';
-import {
-  activatedStudents,
-  assignmentRecipients,
-  ciphertextManifestFor,
-  serverHarness,
-  signedEncryptedPayload,
-  MINUTE,
-  type AccountsHarness,
-} from './helpers.js';
+import { activatedStudents, serverHarness, MINUTE, type AccountsHarness } from './helpers.js';
 
 let h: AccountsHarness;
 afterEach(async () => { await h?.app.close(); });
@@ -19,15 +11,7 @@ async function setup() {
   const gv = await h.loginLecturer();
   const students = await activatedStudents(h, gv, ['20210001']);
   const studentId = students['20210001']!.id;
-  const lecturerId = (h.db.prepare("SELECT id FROM users WHERE role = 'lecturer'").get() as { id: string }).id;
-  const created = await h.call('POST', '/assignments', {
-    token: gv,
-    body: {
-      title: 'Lifecycle',
-      deadlineAt: null,
-      encryption: signedEncryptedPayload(h, lecturerId, assignmentRecipients(h, lecturerId)),
-    },
-  });
+  const created = await h.call('POST', '/assignments', { token: gv, body: { title: 'Lifecycle', deadlineAt: null, manifest: fixtureManifest } });
   expect(created.statusCode, created.body).toBe(201);
   const { assignment, ticket } = created.json();
   const event = { ticketId: ticket.ticketId as string, assignmentId: assignment.id as string,
@@ -43,11 +27,9 @@ async function published() {
 }
 
 async function submission(w: { id: string; studentId: string }) {
-  const lecturerId = (h.db.prepare("SELECT id FROM users WHERE role = 'lecturer'").get() as { id: string }).id;
-  const encryption = signedEncryptedPayload(h, w.studentId, [lecturerId], ciphertextManifestFor(fixtureManifest));
-  const { ticket } = await h.submissions.service.submit(w.studentId, w.id, encryption);
+  const { ticket } = await h.submissions.service.submit(w.studentId, w.id, fixtureManifest);
   const event = { ticketId: ticket.ticketId, assignmentId: w.id, studentId: w.studentId,
-    manifest: encryption.ciphertextManifest, storageRef: `submissions/${ticket.ticketId}`, verifiedAt: h.clock.now().toISOString() };
+    manifest: fixtureManifest, storageRef: `submissions/${ticket.ticketId}`, verifiedAt: h.clock.now().toISOString() };
   return { ticket, event };
 }
 
@@ -93,9 +75,7 @@ it('keeps a durable delete marker after purge failure; blocks new transfers and 
   const purge = vi.spyOn(h.issuer, 'purgeAssignment').mockRejectedValueOnce(new Error('disk unavailable'));
   await expect(h.assignments.service.delete(w.id)).rejects.toThrow('disk unavailable');
   expect(h.db.prepare('SELECT deleting FROM assignments WHERE id = ?').get(w.id)).toEqual({ deleting: 1 });
-  const lecturerId = (h.db.prepare("SELECT id FROM users WHERE role = 'lecturer'").get() as { id: string }).id;
-  const encryption = signedEncryptedPayload(h, w.studentId, [lecturerId], ciphertextManifestFor(fixtureManifest));
-  await expect(h.submissions.service.submit(w.studentId, w.id, encryption)).rejects.toThrow();
+  await expect(h.submissions.service.submit(w.studentId, w.id, fixtureManifest)).rejects.toThrow();
   expect((await h.outcomes.onSubmissionStored(event)).accepted).toBe(false);
   expect(() => h.assignments.service.join(w.studentId, w.code, '127.0.0.1')).toThrow();
   await h.assignments.service.delete(w.id);

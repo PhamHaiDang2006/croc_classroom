@@ -75,7 +75,6 @@ it.skipIf(!loopbackAvailable)('announces verified payloads and serves the reques
     () => {},
     () => {},
     () => [],
-    {},
   );
   const client = new Connection(
     jobs,

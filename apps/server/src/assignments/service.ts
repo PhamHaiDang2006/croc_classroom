@@ -1,7 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import {
   checkManifestLimits,
-  EncryptedPayloadSchema,
   ManifestSchema,
   manifestTotalSize,
   type AssignmentStats,
@@ -26,7 +25,6 @@ import type { SeedingStats } from '../ports/seeding.js';
 import type { TicketIssuer, TransferOutcomeHandler, UploadCommitResult } from '../ports/transfers.js';
 import { assignmentAvailable, requireAvailableAssignment, withAssignmentLock } from '../ports/assignment-lifecycle.js';
 import { latestReceipt } from '../submissions/queries.js';
-import { assertEncryptedPayload } from '../crypto.js';
 
 interface AssignmentRow {
   id: string;
@@ -41,7 +39,6 @@ interface AssignmentRow {
   created_at: string;
   published_at: string | null;
   storage_ref: string | null;
-  encryption_json: string | null;
 }
 
 interface ParticipantRow {
@@ -77,21 +74,16 @@ export class AssignmentsService implements AssignmentOutcomes {
     lecturerId: string,
     request: z.output<typeof CreateAssignmentRequestSchema>,
   ): Promise<{ assignment: LecturerAssignment; ticket: IssuedTicket }> {
-    const encryption = request.encryption;
-    const manifest = encryption.ciphertextManifest;
+    const manifest = request.manifest;
     this.assertManifestWithinLimits(manifest);
-    const roster = this.db
-      .prepare("SELECT id FROM users WHERE (role = 'lecturer' AND id = ?) OR (role = 'student' AND disabled = 0 AND password_hash IS NOT NULL)")
-      .all(lecturerId) as { id: string }[];
-    assertEncryptedPayload(this.db, encryption, lecturerId, roster.map((row) => row.id));
 
     const id = randomUUID();
     return withAssignmentLock(this.db, id, async () => {
       const totalBytes = manifestTotalSize(manifest);
       this.db
         .prepare(
-          `INSERT INTO assignments (id, title, description, code_phrase, deadline_at, status, manifest_json, total_size, file_count, created_at, encryption_json)
-           VALUES (?, ?, ?, ?, ?, 'dang_tai_len', ?, ?, ?, ?, ?)`,
+          `INSERT INTO assignments (id, title, description, code_phrase, deadline_at, status, manifest_json, total_size, file_count, created_at)
+           VALUES (?, ?, ?, ?, ?, 'dang_tai_len', ?, ?, ?, ?)`,
         )
         .run(
           id,
@@ -103,7 +95,6 @@ export class AssignmentsService implements AssignmentOutcomes {
           totalBytes,
           manifest.files.length,
           this.deps.clock.now().toISOString(),
-          JSON.stringify(encryption),
         );
 
       let ticket: IssuedTicket;
@@ -141,11 +132,7 @@ export class AssignmentsService implements AssignmentOutcomes {
 
   get(assignmentId: string): LecturerAssignmentDetail {
     const row = this.requireRow(assignmentId);
-    return {
-      ...this.toLecturerAssignment(row),
-      manifest: parseManifest(row.manifest_json),
-      encryption: parseEncryption(row.encryption_json),
-    };
+    return { ...this.toLecturerAssignment(row), manifest: parseManifest(row.manifest_json) };
   }
 
   update(assignmentId: string, changes: z.output<typeof UpdateAssignmentRequestSchema>): LecturerAssignment {
@@ -184,10 +171,6 @@ export class AssignmentsService implements AssignmentOutcomes {
     if (!row) {
       this.deps.joinLimiter.recordFailure(key);
       throw appError('CODE_PHRASE_INVALID');
-    }
-    const encryption = parseEncryption(row.encryption_json);
-    if (encryption && !encryption.recipients.some((recipient) => recipient.userId === studentId)) {
-      throw appError('CRYPTO_KEY_MISSING', 'Sinh viên chưa có khóa được cấp tại thời điểm phát hành bài.');
     }
 
     const joinedNow = this.db.transaction((): boolean => {
@@ -350,7 +333,6 @@ export class AssignmentsService implements AssignmentOutcomes {
       receivedAt: participant.received_at,
       latestReceipt: latestReceipt(this.db, row.id, studentId),
       manifest: parseManifest(row.manifest_json),
-      encryption: parseEncryption(row.encryption_json),
     };
   }
 }
@@ -358,8 +340,4 @@ export class AssignmentsService implements AssignmentOutcomes {
 /** Manifest lưu trong CSDL đã được kiểm tra khi tạo; kiểm lại để phát hiện dữ liệu hỏng. */
 function parseManifest(json: string): Manifest {
   return ManifestSchema.parse(JSON.parse(json));
-}
-
-function parseEncryption(json: string | null) {
-  return json === null ? null : EncryptedPayloadSchema.parse(JSON.parse(json));
 }

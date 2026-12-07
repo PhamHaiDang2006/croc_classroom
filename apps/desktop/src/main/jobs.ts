@@ -7,7 +7,6 @@ import {
   isTerminalTicketStatus,
   type AppSettings,
   type ClientConfig,
-  type EncryptedPayload,
   type IssuedTicket,
   type Manifest,
   type StudentRef,
@@ -15,18 +14,11 @@ import {
   type Receipt,
   type TransferFailureReason,
   type TransferStats,
-  type UserCryptoKey,
 } from '@croc-classroom/shared';
 import { Folders } from './folders.js';
 import { type LocalFiles, verify, writeAtomic } from './files.js';
 import { ClientError, publicError, type RestClient } from './rest.js';
-import { EncryptionError, openPayload, type CryptoIdentity } from './encryption.js';
 import { TransferMeter } from './transfer-meter.js';
-
-export interface CryptoContext {
-  identity?: CryptoIdentity;
-  ownKey?: UserCryptoKey;
-}
 
 interface Job {
   id: string;
@@ -53,7 +45,6 @@ export class Jobs {
     readonly emit: (event: TransferEvent) => void,
     readonly onCache: (id: string) => void,
     readonly subnets: () => string[],
-    readonly crypto: CryptoContext,
   ) {
     this.folders = new Folders(files.root);
   }
@@ -96,7 +87,7 @@ export class Jobs {
             ? 'cancelled'
             : error instanceof TransferFailure
               ? error.reason
-              : error instanceof ClientError && ['MANIFEST_INVALID', 'ENCRYPTION_FAILED', 'KEY_FINGERPRINT_MISMATCH'].includes(error.code)
+              : error instanceof ClientError && error.code === 'MANIFEST_INVALID'
                 ? 'verify_failed'
                 : 'internal';
           if (job.ticket && kind !== 'seed')
@@ -235,24 +226,17 @@ export class Jobs {
       this.onCache(ticket.assignmentId);
     });
   }
-  /** `contents`: danh sách file thật trước khi mã hóa, để biên nhận hiện đúng số file. */
-  submit(ticket: IssuedTicket, dir: string, contents: Manifest) {
+  submit(ticket: IssuedTicket, dir: string) {
     return this.start('submit', ticket.assignmentId, async (job) => {
-      try {
-        await this.move(job, ticket, dir, true);
-        job.update('verifying');
-        const receipt = await this.confirm(job, ticket);
-        if (receipt) {
-          await this.files.rememberContents(receipt.submissionId, contents, 'submission');
-          await writeAtomic(join(this.files.root, 'receipts', ticket.assignmentId), JSON.stringify(receipt));
-        }
-        return receipt;
-      } finally {
-        await rm(dir, { recursive: true, force: true });
-      }
+      await this.move(job, ticket, dir, true);
+      job.update('verifying');
+      const receipt = await this.confirm(job, ticket);
+      if (receipt)
+        await writeAtomic(join(this.files.root, 'receipts', ticket.assignmentId), JSON.stringify(receipt));
+      return receipt;
     });
   }
-  fetch(id: string, manifest: Manifest, title: string, encryption: EncryptedPayload | null) {
+  fetch(id: string, manifest: Manifest, title: string) {
     if (
       this.queued.has(id) ||
       [...this.running.values()].some((x) => x.job.kind === 'fetch' && x.job.assignmentId === id)
@@ -261,7 +245,6 @@ export class Jobs {
     return this.start('fetch', id, async (job) => {
       for (let attempt = 0; ; attempt++) {
         const dir = await mkdtemp(join(this.files.temp, 'fetch-'));
-        let plaintextDir: string | undefined;
         try {
           this.queued.add(id);
           const issued = await this.api.call('fetch', id, { localSubnets: this.subnets() });
@@ -275,23 +258,8 @@ export class Jobs {
           await this.move(job, ticket, dir, false);
           job.update('verifying');
           await verify(dir, manifest);
+          await this.folders.installWork(this.settings().workDir, id, title, dir, manifest);
           await this.files.keep(id, dir, manifest);
-          let workDir = dir;
-          let workManifest = manifest;
-          if (encryption) {
-            this.assertKeys();
-            plaintextDir = join(this.files.temp, `decrypted-${randomUUID()}`);
-            workManifest = await this.decryptPayload(
-              this.requireIdentity(),
-              this.requireOwnKey(),
-              encryption,
-              dir,
-              plaintextDir,
-            );
-            workDir = plaintextDir;
-          }
-          await this.folders.installWork(this.settings().workDir, id, title, workDir, workManifest);
-          await this.files.rememberContents(id, workManifest);
           await this.confirm(job, ticket);
           this.onCache(id);
           return;
@@ -316,7 +284,6 @@ export class Jobs {
         } finally {
           if (this.queued.delete(id)) await this.api.call('leaveFetchQueue', id).catch(() => {});
           this.ready.delete(id);
-          if (plaintextDir) await rm(plaintextDir, { recursive: true, force: true });
           await rm(dir, { recursive: true, force: true });
         }
       }
@@ -336,35 +303,18 @@ export class Jobs {
         for (const row of (await this.api.call('listSubmissions', assignmentId)).rows) {
           if (!row.latest || (await this.version(assignmentId, row.student)) === row.latest.version) continue;
           const { submission, ticket } = await this.api.call('collect', row.latest.submissionId);
-          const descriptor = submission.encryption;
-          if (descriptor) this.assertKeys();
           const { operationId } = this.start('collect', assignmentId, async (job) => {
             const dir = await mkdtemp(join(this.files.temp, 'collect-'));
-            let plaintextDir: string | undefined;
             try {
               await this.move(job, ticket, dir, false);
               job.update('verifying');
-              let collectedDir = dir;
-              let collectedManifest = submission.manifest;
-              await verify(dir, descriptor?.ciphertextManifest ?? submission.manifest);
-              if (descriptor) {
-                plaintextDir = join(this.files.temp, `decrypted-${randomUUID()}`);
-                collectedManifest = await this.decryptPayload(
-                  this.requireIdentity(),
-                  this.requireOwnKey(),
-                  descriptor,
-                  dir,
-                  plaintextDir,
-                );
-                collectedDir = plaintextDir;
-              }
+              await verify(dir, submission.manifest);
               const detail = await this.api.call('getAssignment', assignmentId);
               const base = await this.folders.reserve(this.settings().collectDir, assignmentId, detail.title);
-              await this.folders.replace(base, row.student, collectedDir, collectedManifest);
+              await this.folders.replace(base, row.student, dir, submission.manifest);
               await this.confirm(job, ticket);
               await this.folders.markVersion(base, row.student, submission.version);
             } finally {
-              if (plaintextDir) await rm(plaintextDir, { recursive: true, force: true });
               await rm(dir, { recursive: true, force: true });
             }
           });
@@ -376,36 +326,6 @@ export class Jobs {
       if (this.collectAgain.delete(assignmentId) && !this.api.signal?.aborted)
         await this.collect(assignmentId);
     }
-  }
-  /**
-   * Cần khóa riêng của máy này trước khi tải gói mã hóa về. Khóa của người gửi lấy theo máy chủ
-   * (D-016): máy chủ đã kiểm descriptor khớp khóa đã đăng ký, app chỉ kiểm chữ ký khi giải mã.
-   */
-  private assertKeys(): void {
-    if (!this.crypto.identity || !this.crypto.ownKey)
-      throw new ClientError('KEY_STORE_UNAVAILABLE', 'Hãy khôi phục khóa mã hóa từ bản sao lưu.');
-  }
-  private async decryptPayload(
-    identity: CryptoIdentity,
-    recipient: UserCryptoKey,
-    descriptor: EncryptedPayload,
-    packageDir: string,
-    destinationDir: string,
-  ): Promise<Manifest> {
-    try {
-      return await openPayload(identity, recipient, descriptor, packageDir, destinationDir);
-    } catch (error) {
-      if (error instanceof EncryptionError) throw new ClientError('ENCRYPTION_FAILED', error.message);
-      throw error;
-    }
-  }
-  private requireIdentity(): CryptoIdentity {
-    if (!this.crypto.identity) throw new ClientError('KEY_STORE_UNAVAILABLE', 'Hãy khôi phục khóa mã hóa từ bản sao lưu.');
-    return this.crypto.identity;
-  }
-  private requireOwnKey(): UserCryptoKey {
-    if (!this.crypto.ownKey) throw new ClientError('KEY_STORE_UNAVAILABLE', 'Hãy khôi phục khóa mã hóa từ bản sao lưu.');
-    return this.crypto.ownKey;
   }
 }
 class TransferFailure extends ClientError {

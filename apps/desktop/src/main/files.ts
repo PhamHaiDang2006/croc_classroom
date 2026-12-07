@@ -39,8 +39,6 @@ export async function copyVerified(source: string, dest: string, manifest: Manif
     await rm(stage, { recursive: true, force: true });
   }
 }
-export type ContentsKind = 'assignment' | 'submission';
-
 export class LocalFiles {
   readonly selections = new Map<string, { dir: string; manifest: Manifest }>();
   readonly holdings = new Map<string, Manifest>();
@@ -119,25 +117,5 @@ export class LocalFiles {
   async clear(id: string) {
     this.holdings.delete(id);
     await rm(dirname(this.cache(id)), { recursive: true, force: true });
-  }
-  /**
-   * Danh sách file thật bên trong gói mã hóa: của đề (theo mã bài) hoặc của bài nộp (theo mã bài nộp).
-   * Tách khỏi cache vì cache có thể bị xoá.
-   */
-  private contentsFile(id: string, kind: ContentsKind) {
-    return join(this.root, kind === 'assignment' ? 'contents' : 'submission-contents', IdSchema.parse(id) + '.json');
-  }
-  async rememberContents(id: string, manifest: Manifest, kind: ContentsKind = 'assignment') {
-    await writeAtomic(this.contentsFile(id, kind), JSON.stringify(ManifestSchema.parse(manifest)));
-  }
-  async contents(id: string, kind: ContentsKind = 'assignment'): Promise<Manifest | undefined> {
-    try {
-      return ManifestSchema.parse(JSON.parse(await readFile(this.contentsFile(id, kind), 'utf8')));
-    } catch {
-      return undefined;
-    }
-  }
-  async forgetContents(id: string, kind: ContentsKind = 'assignment') {
-    await rm(this.contentsFile(id, kind), { force: true });
   }
 }

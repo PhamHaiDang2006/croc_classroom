@@ -221,6 +221,20 @@ thay đổi các yêu cầu đã chốt ở đó.
 - Đã cân nhắc "tin lần đầu, chặn khi khóa đổi" (TOFU); người dùng không chọn.
 - Vẫn còn: mọi SV đã kích hoạt phải đăng nhập app một lần (đăng ký khóa) trước khi GV giao đề.
 
+### D-017 — Gỡ mã hóa đầu-cuối (thay D-012, D-014, D-016)
+
+- 2026-12-07 · Người dùng quyết định bỏ hẳn mã hóa đầu-cuối sau khi đã bỏ xác minh fingerprint.
+- Quay về thiết kế gốc: system-design mục 2 ghi "mã hoá bài nộp chỉ GV đọc được khi lưu trên VPS"
+  là việc không làm. File vẫn được croc mã hóa trên đường truyền (PAKE), nhưng nằm trên VPS ở dạng
+  đọc được; ai quản trị được VPS đọc được đề và bài nộp.
+- REST, DTO, mã lỗi về đúng v1 (`CONTRACT_VERSION = 1`); bỏ khóa, `safeStorage` cho khóa, sao lưu
+  khóa, `filesHidden` (server lại biết danh sách file thật). Giữ: đo tốc độ (D-013), kiểm phiên bản
+  máy chủ, log tiến trình chính (D-015), sửa giao diện.
+- Giữ migration 4 (bảng `crypto_public_keys`, cột `encryption_json` để trống) để CSDL đã chạy v2,
+  như VPS hiện tại, mở được mà không mất tài khoản. Bài/bài nộp đã mã hóa trước đó (nếu có) không
+  đọc được nữa; VPS hiện chưa có bài nào.
+- Bộ cài desktop 0.1.1 lại dùng được với server này (cùng v1), nhưng thiếu các bản sửa của 0.2.0.
+
 ## Mẫu ghi một quyết định
 
 - Mã / ngày / trạng thái: đề xuất, đã thống nhất hoặc thay thế.

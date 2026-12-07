@@ -7,13 +7,13 @@ import type {
   AppSettings,
   CrocApi,
   IpcResult,
-  LecturerAssignmentView,
-  LecturerAssignmentDetailView,
+  LecturerAssignment,
+  LecturerAssignmentDetail,
   PayloadSelection,
-  ReceiptView,
+  Receipt,
   SessionState,
   Student,
-  StudentAssignmentDetailView,
+  StudentAssignmentDetail,
   StudentAssignmentView,
   SubmissionRowView,
   TransferEvent,
@@ -53,9 +53,7 @@ const size = (bytes: number) =>
       ? `${(bytes / 1024).toFixed(1)} KB`
       : `${(bytes / 1048576).toFixed(1)} MB`;
 const rate = (bytesPerSecond: number) => `${size(Math.round(bytesPerSecond))}/giây`;
-/** Số file thật khi app đã biết; nếu chưa, đề còn nằm trong gói mã hóa nên chỉ biết dung lượng gói. */
-const contents = (a: { filesHidden: boolean; fileCount: number; totalSize: number }) =>
-  a.filesHidden ? `Gói mã hóa · ${size(a.totalSize)}` : `${a.fileCount} file · ${size(a.totalSize)}`;
+const contents = (a: { fileCount: number; totalSize: number }) => `${a.fileCount} file · ${size(a.totalSize)}`;
 const duration = (ms: number) =>
   ms < 1000
     ? `${Math.round(ms)} ms`
@@ -381,29 +379,26 @@ function Workspace({
   const [page, setPage] = useState<"assignments" | "attention" | "students" | "settings">(
     "assignments",
   );
-  const [assignments, setAssignments] = useState<LecturerAssignmentView[]>([]);
+  const [assignments, setAssignments] = useState<LecturerAssignment[]>([]);
   const [studentAssignments, setStudentAssignments] = useState<
     StudentAssignmentView[]
   >([]);
   const [selected, setSelected] = useState("");
   const [detail, setDetail] = useState<
-    LecturerAssignmentDetailView | StudentAssignmentDetailView | null
+    LecturerAssignmentDetail | StudentAssignmentDetail | null
   >(null);
   const [rows, setRows] = useState<SubmissionRowView[]>([]);
   const [students, setStudents] = useState<Student[]>([]);
   const [settings, setSettings] = useState<AppSettings | null>(null);
-  const [cryptoStatus, setCryptoStatus] = useState<{ fingerprint: string | null; recoveryRequired: boolean } | null>(null);
-  const [recoveryPhrase, setRecoveryPhrase] = useState<string | null>(null);
-  const [importPhrase, setImportPhrase] = useState("");
   const [transfers, setTransfers] = useState<Record<string, TransferEvent>>({});
-  const [receipt, setReceipt] = useState<ReceiptView | null>(null);
+  const [receipt, setReceipt] = useState<Receipt | null>(null);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(true);
   const [connection, setConnection] = useState("connecting");
   const [modal, setModal] = useState<
-    "create" | "delete" | "import" | "deadline" | "cache" | "crypto-import" | null
+    "create" | "delete" | "import" | "deadline" | "cache" | null
   >(null);
   const [selection, setSelection] = useState<PayloadSelection | null>(null);
   const [review, setReview] = useState<{ id: string; payload: PayloadSelection; previous: number } | null>(null);
@@ -525,10 +520,8 @@ function Workspace({
       if (next === "attention") await refresh();
       if (next === "students")
         setStudents(await unwrap(api.invoke("students.list")));
-      if (next === "settings") {
+      if (next === "settings")
         setSettings(await unwrap(api.invoke("settings.get")));
-        setCryptoStatus(await unwrap(api.invoke("crypto.status")));
-      }
     });
   }
   const animatePress = contextSafe((target: HTMLElement) => {
@@ -1050,23 +1043,17 @@ function Workspace({
                           )}
                         </section>
                       )}
-                      {detail.filesHidden ? (
-                        <p className="files">
-                          Danh sách file được mã hóa cùng nội dung đề, sẽ hiện sau khi nhận đề.
-                        </p>
-                      ) : (
-                        <details className="files">
-                          <summary>
-                            Xem {detail.manifest.files.length} file trong đề
-                          </summary>
-                          {detail.manifest.files.map((f) => (
-                            <div key={f.path}>
-                              <span>{f.path}</span>
-                              <span>{size(f.size)}</span>
-                            </div>
-                          ))}
-                        </details>
-                      )}
+                      <details className="files">
+                        <summary>
+                          Xem {detail.manifest.files.length} file trong đề
+                        </summary>
+                        {detail.manifest.files.map((f) => (
+                          <div key={f.path}>
+                            <span>{f.path}</span>
+                            <span>{size(f.size)}</span>
+                          </div>
+                        ))}
+                      </details>
                       {lecturer ? (
                         <section className="submissions">
                           <div className="section-label">
@@ -1306,30 +1293,6 @@ function Workspace({
                   Nhắc trên máy này
                 </label>
               </div>}
-              <div className="setting-row">
-                <div>
-                  <h3>Khóa mã hóa đầu cuối</h3>
-                  <p>{cryptoStatus?.recoveryRequired ? 'Thiếu khóa cục bộ; hãy khôi phục từ bản sao lưu trước khi nhận/nộp nội dung mới.' : 'Mã nhận dạng khóa mã hóa trên máy này. Khi cài lại app, khôi phục từ bản sao lưu để giữ đúng khóa.'}</p>
-                  {cryptoStatus?.fingerprint && <code>{cryptoStatus.fingerprint}</code>}
-                  {!cryptoStatus?.fingerprint && <p className="error">Chưa có khóa cục bộ. Cần khôi phục khóa.</p>}
-                </div>
-                <div className="actions">
-                  {cryptoStatus?.fingerprint && <button disabled={busy} onClick={() => void run(async () => {
-                    await navigator.clipboard.writeText(cryptoStatus.fingerprint!);
-                    setMessage('Đã sao chép fingerprint của bạn.');
-                  })}>Sao chép fingerprint</button>}
-                  <button disabled={busy || !cryptoStatus?.fingerprint} onClick={() => void run(async () => {
-                    const backup = await unwrap(api.invoke('crypto.exportRecovery'));
-                    if (backup.saved && backup.phrase) setRecoveryPhrase(backup.phrase);
-                  })}>Tạo bản sao lưu khóa</button>
-                  {cryptoStatus?.recoveryRequired && <button disabled={busy} onClick={() => setModal('crypto-import')}>Khôi phục khóa</button>}
-                </div>
-              </div>
-              {recoveryPhrase && <div className="notice" role="status">
-                <strong>Lưu cụm khôi phục ở nơi an toàn, tách khỏi thiết bị này. Không thể xem lại sau khi đóng.</strong>
-                <code>{recoveryPhrase}</code>
-                <button onClick={() => setRecoveryPhrase(null)}>Đã lưu</button>
-              </div>}
               <h2>Thư mục lưu bài</h2>
               {(["workDir", "collectDir"] as const).map((field) => (
                 <div className="setting-row" key={field}>
@@ -1434,7 +1397,6 @@ function Workspace({
                 ? "Xoá bài tập này?"
                 : modal === "import"
                   ? "Nhập danh sách sinh viên"
-                  : modal === 'crypto-import' ? 'Khôi phục khóa mã hóa'
                   : modal === 'cache' ? 'Xoá cache chia sẻ?' : "Thay đổi hạn nộp"
           }
           close={() => {
@@ -1498,20 +1460,6 @@ function Workspace({
               </button>
             </form>
           )}
-          {modal === 'crypto-import' && <form onSubmit={(event) => {
-            event.preventDefault();
-            void run(async () => {
-              const restored = await unwrap(api.invoke('crypto.importRecovery', { phrase: importPhrase }));
-              setCryptoStatus({ fingerprint: restored.fingerprint, recoveryRequired: false });
-              setImportPhrase('');
-              setModal(null);
-              setMessage('Đã khôi phục khóa mã hóa.');
-            });
-          }}>
-            <p>Chọn tệp bản sao lưu trong hộp thoại tiếp theo, rồi nhập cụm khôi phục đã lưu khi tạo bản sao.</p>
-            <label>Cụm khôi phục<input value={importPhrase} onChange={(event) => setImportPhrase(event.target.value)} minLength={20} maxLength={200} required /></label>
-            <button className="primary" disabled={busy || importPhrase.length < 20}>Chọn bản sao lưu và khôi phục</button>
-          </form>}
           {modal === "delete" && (
             <>
               <p>

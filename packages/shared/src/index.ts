@@ -5,7 +5,6 @@
 export * from './code-phrase.js';
 export * from './common.js';
 export * from './constants.js';
-export * from './crypto.js';
 export * from './dto.js';
 export * from './errors.js';
 export * from './ipc.js';

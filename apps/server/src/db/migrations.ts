@@ -141,6 +141,7 @@ CREATE TABLE payload_gc (
 `,
   },
   {
+    // Không còn dùng từ D-017 (bỏ mã hóa đầu-cuối); giữ để CSDL đã chạy migration này vẫn mở được.
     id: 4,
     name: 'end-to-end-encryption',
     sql: `

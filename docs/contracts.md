@@ -1,7 +1,8 @@
 # Hợp đồng giao tiếp
 
-**Mã nguồn hiện dùng hợp đồng v2 (`CONTRACT_VERSION = 2`)**: v2 thêm mã hóa payload đầu-cuối và số
-đo tốc độ truyền trong sự kiện IPC `transfer`. Phần này chưa được A/B/D review; xem bảng phiên bản.
+**Mã nguồn hiện dùng hợp đồng v1 (`CONTRACT_VERSION = 1`)**: v2 (mã hóa payload đầu-cuối) đã bị gỡ ở
+D-017, REST quay lại đúng v1. Ngoài v1, IPC có thêm số đo tốc độ trong sự kiện `transfer` (tùy chọn,
+không đổi REST). Phần này chưa được A/B/D review; xem bảng phiên bản.
 
 **Trạng thái: hợp đồng v1 đã có định nghĩa thực thi trong mã nguồn (bootstrap M0, C, 2026-11-17)
 nhưng CHƯA được các bên sử dụng review.** Chưa phần nào được coi là đã chốt. Không bắt đầu
@@ -38,7 +39,8 @@ triển khai phần phụ thuộc vào một nhóm hợp đồng khi cột "Revi
 | v1 (bổ sung nội bộ server, M2) | 2026-11-17 | `C/Backend` | `TransferOutcomeHandler.onFetchVerified`; port `SeedingStats`; cột `assignments.storage_ref` (migration 2) | Chờ D review |
 | v1 (sửa nội bộ server, M3) | 2026-11-17 | `C/Backend` | Khoá "một vé chưa kết thúc" theo từng loại vé; `onSubmissionStored` bỏ `manifestHash` (C tự tính), trả `supersededStorageRefs`, C chuyển vé sang `xong`; D ghi vé vào `tickets` khi mở | Chờ D review |
 | v1 (bổ sung, tương thích) | 2026-11-30 | `maybe-final` | `POST /tickets/:id/sender-ready`; `TicketInfo.senderReady`; `Transfer.onReady` trong croc-engine. Bên nhận chỉ chạy croc sau khi bên gửi đã vào phòng relay (croc 10.7.0 hỏng bắt tay nếu bên nhận vào trước). Xem D-011 | Chờ B/D review |
-| v2 | 2026-11-30 | `maybe-final` | Mã hóa payload đầu-cuối lấy từ `D_role` (`c22f204`), bỏ phần tài khoản vận hành: endpoint khóa công khai, `encryption` thay `manifest` khi tạo bài/nộp bài, descriptor trong DTO bài/thu bài, IPC `crypto.*`, `verifiedFingerprints`, `expectedFingerprint` (bỏ ở D-016), migration 4. IPC `TransferEvent` thêm `bytesPerSecond`, `transferStats` (tùy chọn). Xem D-012, D-013 | Người dùng giao tính năng; chờ A/B/D review |
+| v2 | 2026-11-30 | `maybe-final` | Mã hóa payload đầu-cuối lấy từ `D_role` (`c22f204`), bỏ phần tài khoản vận hành: endpoint khóa công khai, `encryption` thay `manifest` khi tạo bài/nộp bài, descriptor trong DTO bài/thu bài, IPC `crypto.*`, `verifiedFingerprints`, `expectedFingerprint` (bỏ ở D-016), migration 4. IPC `TransferEvent` thêm `bytesPerSecond`, `transferStats` (tùy chọn). Xem D-012, D-013 | **Đã gỡ 2026-12-07 (D-017)**, trừ số đo tốc độ IPC |
+| v1 (quay lại) | 2026-12-07 | `main` | Bỏ mã hóa đầu-cuối: REST, DTO, mã lỗi về đúng v1; IPC bỏ `crypto.*`, `filesHidden`; giữ `bytesPerSecond`, `transferStats` và mã lỗi client `SERVER_INCOMPATIBLE`. Migration 4 vẫn giữ (bảng/cột không dùng) để CSDL đã chạy v2 mở được. Xem D-017 | Người dùng quyết định |
 
 `CONTRACT_VERSION` trong `packages/shared/src/constants.ts` phải khớp bảng này; `/health` trả về số này.
 
@@ -84,42 +86,13 @@ Kết quả chạy với mock không chứng minh luồng thật. Thông tin đ�
   chuẩn hoá bằng `normalizeCodePhrase`.
 - Mã kích hoạt Crockford base32 `XXXX-XXXX-XXXX`; so sánh sau `normalizeActivationCode`.
 
-**Payload mã hóa đầu-cuối (v2)**
-- Bài và bài nộp mới bắt buộc có encrypted descriptor; bản ghi cũ có descriptor `null` là
-  legacy/plaintext và không được hiển thị như đã mã hóa. Không tự chuyển đổi bản cũ.
-- Client mã hóa nội dung, tên/đường dẫn và manifest plaintext thành một gói `CROCPAY1`
-  (AES-256-GCM); descriptor ký Ed25519; khóa dữ liệu bọc cho từng người nhận bằng
-  X25519 + HKDF-SHA256. Server chỉ lưu manifest ciphertext, kiểm tra key đã đăng ký, chữ ký,
-  fingerprint và roster nhưng không thể kiểm tra manifest plaintext.
-- Khóa riêng chỉ ở desktop (Electron `safeStorage`). Private key và recovery phrase không đi
-  qua API hay log server.
-- Từ D-016, client tin public key mà server trả, không xác minh fingerprint ngoài băng và không
-  ghim khóa. IPC bỏ `verifiedFingerprints` (`assignments.create`), `expectedFingerprint`
-  (`student.join`) và kênh `crypto.roster`.
-- Tiêu đề/mô tả bài, tài khoản, thời điểm và metadata truyền tải vẫn hiển thị với server.
-- Client từ chối giải mã khi thiếu wrapped key, sai fingerprint/chữ ký hoặc xác thực
-  ciphertext thất bại. SV kích hoạt sau lúc phát hành không join được bài đã mã hóa.
-
-**Tốc độ truyền (IPC, v2)**
+**Tốc độ truyền (IPC)**
 - Main đo ở chính máy GV/SV cho mọi lượt croc (tải đề, nhận đề, nộp bài, thu bài, chia sẻ).
   `bytesPerSecond` chỉ có khi `phase = transferring`, tính trên cửa sổ trượt khoảng 3 giây với
   mốc 0 byte lúc croc bắt đầu làm mẫu đầu, và bỏ qua khi khoảng đo ngắn hơn 250 ms (croc chỉ báo
   khi số byte tăng và hay báo theo cụm, nên file nhỏ có thể không có).
-- `transferStats` có từ khi lượt croc thành công: `bytes` là số byte qua croc (gói mã hóa,
-  không phải dung lượng plaintext), `durationMs` tính từ lúc croc chạy nên gồm thời gian bắt
-  tay; lượt nhận đề thử lại thay bằng số đo mới. Đây là số đo phía client, server không lưu.
-
-**Nội dung đề hiển thị (IPC, v2)**
-- Server chỉ thấy gói mã hóa nên `fileCount`/`totalSize`/`manifest` trong DTO bài tập là của một
-  file `payload.bin`. Các kênh IPC trả bài tập (`assignments.list/get/create/update`,
-  `student.join/listAssignments/getAssignment`) thêm `filesHidden` (bắt buộc): main thay ba trường
-  trên bằng danh sách file thật khi máy đã biết (GV từ lúc tạo bài, SV sau khi nhận và giải mã đề;
-  lưu ở `contents/<assignmentId>.json` trong thư mục tài khoản) và đặt `filesHidden = false`.
-  Chưa biết thì giữ số liệu gói mã hóa và `filesHidden = true`; renderer hiện "Gói mã hóa".
-- `student.getReceipt` trả `Receipt` kèm `filesHidden` theo cùng quy tắc: máy SV nhớ danh sách
-  file thật của bản nộp ở `submission-contents/<submissionId>.json` khi nhận được biên nhận.
-  `manifestHash` giữ nguyên (mã băm manifest gói mã hóa mà server xác nhận).
-- Chỉ đổi IPC, không đổi REST hay `CONTRACT_VERSION`. Xem D-014.
+- `transferStats` có từ khi lượt croc thành công: `bytes` là số byte qua croc, `durationMs` tính
+  từ lúc croc chạy nên gồm thời gian bắt tay; lượt nhận đề thử lại thay bằng số đo mới. Đây là số đo phía client, server không lưu.
 
 **Lỗi REST**
 - Body lỗi luôn là `{ error: { code, message, details? } }`; HTTP status theo `ERROR_HTTP_STATUS`.
@@ -220,7 +193,7 @@ Kết quả chạy với mock không chứng minh luồng thật. Thông tin đ�
 | Lượt truyền treo giữ slot VPS đến hết hạn (đề 1 GB ≈ 2,9 giờ) | Chưa đề xuất | Huỷ khi tiến trình không tăng sau một khoảng thời gian | D, B |
 | Định dạng code croc và cách relay chia phòng | `CrocEngine.generateCode()` | B kiểm chứng với croc 10.7.0 khi nhiều lượt chạy song song | B |
 | Tiêu chí hiệu năng và thử LAN thật | Chưa đề xuất | Con số đo được | Cả nhóm |
-| Review contract v2 (E2EE, số đo tốc độ, `filesHidden`) và thử đa máy/VPS | Đã có trên `main` (2026-12-07, chưa push); server v2 đã chạy trên VPS `103-179-172-232.sslip.io` | Review A/B/D; E2E qua VPS với dữ liệu mã hóa | A, B, D |
+| Review số đo tốc độ IPC và thử đa máy/VPS | Trên `main` (2026-12-07, chưa push); server v1 chạy trên VPS `103-179-172-232.sslip.io` | Review A/B/D; E2E nhiều máy qua VPS | A, B, D |
 
 ## Quy trình thay đổi
 

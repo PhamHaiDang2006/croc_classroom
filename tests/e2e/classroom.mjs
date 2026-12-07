@@ -20,7 +20,7 @@ const children=[],desktops=[];
 let passed=false;
 function start(bin,args,env){const child=spawn(bin,args,{env,stdio:'ignore',windowsHide:true});children.push({child,closed:new Promise(r=>child.once('close',r))});}
 async function client(role){
-  const runtime=await _electron.launch({args:['-r',resolve('tests/e2e/keystore.cjs'),'--user-data-dir='+join(root,role),resolve('apps/desktop')]});
+  const runtime=await _electron.launch({args:['--user-data-dir='+join(root,role),resolve('apps/desktop')]});
   desktops.push(runtime);
   const page=await runtime.firstWindow();
   await page.waitForFunction(()=>!!window.croc);
@@ -64,9 +64,8 @@ try{
   const login=await fetch(url+'/auth/login',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({role:'lecturer',username:'teacher',password})});
   assert.equal(login.status,200);
   const headers={'content-type':'application/json',authorization:'Bearer '+(await login.json()).token};
-  const detail=await gv.call('assignments.get',{assignmentId});
-  assert.ok(detail.encryption);
-  const pending=await fetch(url+'/assignments',{method:'POST',headers,body:JSON.stringify({title:'Pending',description:'',deadlineAt:null,encryption:detail.encryption})});
+  const manifest=(await gv.call('assignments.get',{assignmentId})).manifest;
+  const pending=await fetch(url+'/assignments',{method:'POST',headers,body:JSON.stringify({title:'Pending',manifest,deadlineAt:null})});
   assert.equal(pending.status,201);
   const {ticket}=await pending.json();
   const report=await fetch(url+'/tickets/'+ticket.ticketId+'/result',{method:'POST',headers,body:JSON.stringify({outcome:'succeeded'})});

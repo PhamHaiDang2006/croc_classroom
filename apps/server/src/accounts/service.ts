@@ -1,18 +1,15 @@
-import { createHash, createPublicKey, randomUUID, timingSafeEqual } from 'node:crypto';
+import { randomUUID, timingSafeEqual } from 'node:crypto';
 import {
   normalizeMssv,
-  PublicCryptoKeySchema,
   PasswordSchema,
   UsernameSchema,
   type ActivateRequestSchema,
   type ActivationCodeIssued,
-  type CryptoKeyRegistration,
   type LoginRequestSchema,
   type Session,
   type Student,
   type StudentImportResult,
   type User,
-  type UserCryptoKey,
 } from '@croc-classroom/shared';
 import type { z } from 'zod';
 import type { Db } from '../db/index.js';
@@ -162,78 +159,6 @@ export class AccountsService {
     return toUser(row);
   }
 
-  registerCryptoKey(userId: string, input: CryptoKeyRegistration): UserCryptoKey {
-    const key = PublicCryptoKeySchema.parse(input);
-    let exchange;
-    let signing;
-    try {
-      exchange = createPublicKey({ key: Buffer.from(key.exchangePublicKey, 'base64'), format: 'der', type: 'spki' });
-      signing = createPublicKey({ key: Buffer.from(key.signingPublicKey, 'base64'), format: 'der', type: 'spki' });
-    } catch (error) {
-      throw appError('VALIDATION_FAILED', `Khóa công khai không hợp lệ: ${String(error)}`);
-    }
-    if (exchange.asymmetricKeyType !== 'x25519' || signing.asymmetricKeyType !== 'ed25519') {
-      throw appError('VALIDATION_FAILED', 'Thuật toán khóa công khai không được hỗ trợ');
-    }
-    const expectedFingerprint = createHash('sha256')
-      .update('croc-classroom-key-fingerprint-v1\0')
-      .update(Buffer.from(key.exchangePublicKey, 'base64'))
-      .update(Buffer.from(key.signingPublicKey, 'base64'))
-      .digest('hex');
-    if (expectedFingerprint !== key.fingerprint) throw appError('VALIDATION_FAILED', 'Fingerprint khóa không khớp');
-
-    const existing = this.db.prepare('SELECT * FROM crypto_public_keys WHERE user_id = ?').get(userId) as
-      | { user_id: string; version: number; exchange_public_key: string; signing_public_key: string; fingerprint: string; created_at: string }
-      | undefined;
-    if (existing) {
-      if (
-        existing.exchange_public_key !== key.exchangePublicKey ||
-        existing.signing_public_key !== key.signingPublicKey ||
-        existing.fingerprint !== key.fingerprint
-      ) {
-        throw appError('CRYPTO_KEY_CONFLICT', 'Khóa đã đăng ký không được tự thay thế; hãy khôi phục danh tính hiện có.');
-      }
-      return toCryptoKey(existing);
-    }
-    const createdAt = this.clock.now().toISOString();
-    this.db
-      .prepare(
-        `INSERT INTO crypto_public_keys (user_id, version, exchange_public_key, signing_public_key, fingerprint, created_at)
-         VALUES (?, ?, ?, ?, ?, ?)`,
-      )
-      .run(userId, key.version, key.exchangePublicKey, key.signingPublicKey, key.fingerprint, createdAt);
-    return { userId, ...key, createdAt };
-  }
-
-  myCryptoKey(userId: string): UserCryptoKey {
-    const row = this.db.prepare('SELECT * FROM crypto_public_keys WHERE user_id = ?').get(userId) as CryptoKeyRow | undefined;
-    if (!row) throw appError('NOT_FOUND', 'Tài khoản chưa đăng ký khóa mã hóa');
-    return toCryptoKey(row);
-  }
-
-  lecturerCryptoKey(): UserCryptoKey {
-    const row = this.db
-      .prepare("SELECT k.* FROM crypto_public_keys k JOIN users u ON u.id = k.user_id WHERE u.role = 'lecturer'")
-      .get() as CryptoKeyRow | undefined;
-    if (!row) throw appError('NOT_FOUND', 'Giảng viên chưa đăng ký khóa mã hóa');
-    return toCryptoKey(row);
-  }
-
-  studentCryptoKeys(): UserCryptoKey[] {
-    const rows = this.db
-      .prepare(
-        `SELECT u.id AS user_id, k.version, k.exchange_public_key, k.signing_public_key, k.fingerprint, k.created_at
-         FROM users u LEFT JOIN crypto_public_keys k ON k.user_id = u.id
-         WHERE u.role = 'student' AND u.disabled = 0 AND u.password_hash IS NOT NULL
-         ORDER BY u.mssv`,
-      )
-      .all() as (CryptoKeyRow & { exchange_public_key: string | null })[];
-    if (rows.some((row) => row.exchange_public_key === null)) {
-      throw appError('CRYPTO_KEY_MISSING', 'Mọi sinh viên đang hoạt động phải kích hoạt và đăng ký khóa trước khi phát đề.');
-    }
-    return rows.map((row) => toCryptoKey(row as CryptoKeyRow));
-  }
-
   // ------------------------------------------------------------ quản lý sinh viên (GV)
 
   importStudents(csv: string): StudentImportResult {
@@ -366,31 +291,8 @@ export class AccountsService {
       disabled: row.disabled === 1,
       activationExpiresAt: pending ? row.activation_expires_at : null,
       createdAt: row.created_at,
-      encryptionKeyFingerprint:
-        (this.db.prepare('SELECT fingerprint FROM crypto_public_keys WHERE user_id = ?').get(row.id) as { fingerprint: string } | undefined)
-          ?.fingerprint ?? null,
     };
   }
-}
-
-interface CryptoKeyRow {
-  user_id: string;
-  version: number;
-  exchange_public_key: string;
-  signing_public_key: string;
-  fingerprint: string;
-  created_at: string;
-}
-
-function toCryptoKey(row: CryptoKeyRow): UserCryptoKey {
-  return {
-    userId: row.user_id,
-    version: row.version as 1,
-    exchangePublicKey: row.exchange_public_key,
-    signingPublicKey: row.signing_public_key,
-    fingerprint: row.fingerprint,
-    createdAt: row.created_at,
-  };
 }
 
 function toUser(row: UserRow): User {

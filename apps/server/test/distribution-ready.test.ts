@@ -6,6 +6,7 @@ import type { FastifyInstance } from 'fastify';
 import { afterEach, expect, it } from 'vitest';
 import type { ReceiveOptions } from '@croc-classroom/croc-engine';
 import { createLoopbackEngine } from '@croc-classroom/croc-engine/testing';
+import { computeManifest } from '@croc-classroom/shared/node';
 import { createAccounts } from '../src/accounts/index.js';
 import { buildApp } from '../src/app.js';
 import { createAssignments } from '../src/assignments/index.js';
@@ -13,15 +14,7 @@ import { Distribution } from '../src/distribution/service.js';
 import { createTransferOutcomeHandler } from '../src/outcomes.js';
 import { createSubmissions } from '../src/submissions/index.js';
 import { systemClock } from '../src/ports/clock.js';
-import { createIdentity, sealPayload, type CryptoIdentity } from '../../desktop/src/main/encryption.js';
-import {
-  FAST_ARGON2,
-  LECTURER,
-  activatedStudents,
-  testConfig,
-  testDb,
-  type AccountsHarness,
-} from './helpers.js';
+import { FAST_ARGON2, LECTURER, activatedStudents, testConfig, testDb, type AccountsHarness } from './helpers.js';
 
 /**
  * croc 10.7.0 fails the handshake on both sides when the receiver joins the relay room first.
@@ -43,10 +36,7 @@ async function harness() {
   const receives: ReceiveOptions[] = [];
   const engine = { ...loopback, receive: (o: ReceiveOptions) => (receives.push(o), loopback.receive(o)) };
   const accounts = createAccounts({ db, clock: systemClock, passwordParams: FAST_ARGON2 });
-  const lecturer = await accounts.service.createLecturer(LECTURER);
-  const lecturerIdentity = createIdentity();
-  const cryptoIdentities = new Map<string, CryptoIdentity>([[lecturer.id, lecturerIdentity]]);
-  accounts.service.registerCryptoKey(lecturer.id, lecturerIdentity);
+  await accounts.service.createLecturer(LECTURER);
   const distribution = new Distribution(db, config, engine);
   const assignments = createAssignments({ db, clock: systemClock, limits: config.limits, tickets: distribution, seeding: distribution });
   const submissions = createSubmissions({ db, clock: systemClock, limits: config.limits, tickets: distribution });
@@ -71,29 +61,8 @@ async function harness() {
   const payload = join(root, 'payload');
   await mkdir(join(payload, 'bài tập'), { recursive: true });
   await writeFile(join(payload, 'bài tập', 'đề.txt'), 'hello');
-  const encryptedPayload = join(root, 'encrypted-payload');
-  const encryption = await sealPayload(
-    lecturerIdentity,
-    lecturer.id,
-    [accounts.service.myCryptoKey(lecturer.id)],
-    payload,
-    encryptedPayload,
-  );
-  return {
-    call,
-    gv,
-    root,
-    payload: encryptedPayload,
-    sourcePayload: payload,
-    lecturerId: lecturer.id,
-    lecturerIdentity,
-    manifest: encryption.ciphertextManifest,
-    encryption,
-    engine,
-    receives,
-    assignments,
-    harness: { call, cryptoIdentities, accounts, db } as AccountsHarness,
-  };
+  const manifest = await computeManifest(payload);
+  return { call, gv, payload, manifest, engine, receives, assignments, harness: { call } as AccountsHarness };
 }
 
 async function until(check: () => Promise<boolean> | boolean, ms = 2000) {
@@ -106,7 +75,7 @@ async function until(check: () => Promise<boolean> | boolean, ms = 2000) {
 
 it('worker waits for the client sender before receiving an upload', async () => {
   const h = await harness();
-  const created = await h.call('POST', '/assignments', { token: h.gv, body: { title: 'Đề', deadlineAt: null, encryption: h.encryption } });
+  const created = await h.call('POST', '/assignments', { token: h.gv, body: { title: 'Đề', deadlineAt: null, manifest: h.manifest } });
   expect(created.statusCode, created.body).toBe(201);
   const { assignment, ticket } = created.json();
 
@@ -129,7 +98,7 @@ it('worker waits for the client sender before receiving an upload', async () => 
 
 it('only the sender of a live ticket may report sender-ready', async () => {
   const h = await harness();
-  const created = await h.call('POST', '/assignments', { token: h.gv, body: { title: 'Đề', deadlineAt: null, encryption: h.encryption } });
+  const created = await h.call('POST', '/assignments', { token: h.gv, body: { title: 'Đề', deadlineAt: null, manifest: h.manifest } });
   const { ticket } = created.json();
   const students = await activatedStudents(h.harness, h.gv, ['20210001']);
   const other = await h.call('POST', `/tickets/${ticket.ticketId}/sender-ready`, { token: students['20210001']!.token });
@@ -146,23 +115,15 @@ it('only the sender of a live ticket may report sender-ready', async () => {
 
 it('a VPS sender marks the ticket ready for the receiving client', async () => {
   const h = await harness();
-  const students = await activatedStudents(h.harness, h.gv, ['20210002']);
-  const sv = students['20210002']!;
-  const encryptedPayload = join(h.root, 'encrypted-for-student');
-  const encryption = await sealPayload(
-    h.lecturerIdentity,
-    h.lecturerId,
-    [h.harness.accounts.service.myCryptoKey(h.lecturerId), h.harness.accounts.service.myCryptoKey(sv.id)],
-    h.sourcePayload,
-    encryptedPayload,
-  );
-  const created = await h.call('POST', '/assignments', { token: h.gv, body: { title: 'Đề', deadlineAt: null, encryption } });
+  const created = await h.call('POST', '/assignments', { token: h.gv, body: { title: 'Đề', deadlineAt: null, manifest: h.manifest } });
   const { assignment, ticket } = created.json();
-  const send = h.engine.send({ payloadDir: encryptedPayload, code: ticket.crocCode, relay: { address: 'unused', password: 'unused' }, timeoutMs: 5000 });
+  const send = h.engine.send({ payloadDir: h.payload, code: ticket.crocCode, relay: { address: 'unused', password: 'unused' }, timeoutMs: 5000 });
   await h.call('POST', `/tickets/${ticket.ticketId}/sender-ready`, { token: h.gv });
   await send.done;
   await until(async () => (await h.call('GET', `/assignments/${assignment.id}`, { token: h.gv })).json().status === 'da_phat_hanh');
 
+  const students = await activatedStudents(h.harness, h.gv, ['20210002']);
+  const sv = students['20210002']!;
   const joined = await h.call('POST', '/join', { token: sv.token, body: { codePhrase: assignment.codePhrase } });
   expect(joined.statusCode, joined.body).toBe(200);
   const fetched = await h.call('POST', `/assignments/${assignment.id}/fetch`, { token: sv.token, body: { localSubnets: [] } });
