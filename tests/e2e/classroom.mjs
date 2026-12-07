@@ -19,7 +19,7 @@ const password=randomBytes(20).toString('hex');
 const children=[],desktops=[];
 function start(bin,args,env){const child=spawn(bin,args,{env,stdio:'ignore',windowsHide:true});children.push({child,closed:new Promise(r=>child.once('close',r))});}
 async function client(role){
-  const runtime=await _electron.launch({args:['--user-data-dir='+join(root,role),resolve('apps/desktop')]});
+  const runtime=await _electron.launch({args:['-r',resolve('tests/e2e/keystore.cjs'),'--user-data-dir='+join(root,role),resolve('apps/desktop')]});
   desktops.push(runtime);
   const page=await runtime.firstWindow();
   await page.waitForFunction(()=>!!window.croc);
