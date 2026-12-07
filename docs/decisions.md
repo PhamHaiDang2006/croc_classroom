@@ -235,6 +235,21 @@ thay đổi các yêu cầu đã chốt ở đó.
   đọc được nữa; VPS hiện chưa có bài nào.
 - Bộ cài desktop 0.1.1 lại dùng được với server này (cùng v1), nhưng thiếu các bản sửa của 0.2.0.
 
+### D-018 — Tải tiếp khi lượt nhận bị ngắt
+
+- 2026-12-07 · Người dùng giao. croc 10.7.0 tự tải tiếp khi file đích đã có đủ kích thước (croc tạo
+  sẵn file, chỉ xin các đoạn 32 KB còn toàn số 0; với `--overwrite` không hỏi lại). Đã đo: tải dở
+  592/1000 MB rồi tải tiếp chỉ truyền khoảng 406 MB.
+- croc-engine thêm `ReceiveOptions.resume`: thư mục nhận cố định, phần dở nằm ở `.receive-partial`
+  và được giữ khi lỗi (trừ `PATH_ESCAPE`, `SIZE_LIMIT_EXCEEDED`). Giới hạn dung lượng cộng thêm phần
+  dở đã có. croc đặt phần dở dưới thư mục mang tên thư mục nguồn của bên gửi, nên chỉ tải tiếp được
+  khi cùng loại nguồn (VPS gửi từ `<storageRef>`, máy bạn gửi từ `payload`); đổi nguồn thì nhận mới
+  và engine chỉ giữ phần dở của nguồn mới nhất.
+- Desktop: nhận đề dùng `partial/fetch/<mã bài>`, thu bài dùng `partial/collect/<mã bài>/<mã bài
+  nộp>` trong thư mục tài khoản, nên tải tiếp được cả sau khi tắt app. Bỏ phần dở khi đã nhận xong
+  (manifest đúng hay sai) và khi bài bị xoá. Bộ đo tốc độ lấy mốc đầu của lượt tải tiếp làm gốc.
+- Chưa làm: tải tiếp chiều gửi (GV tải đề lên, SV nộp bài) vì bên nhận là VPS worker.
+
 ## Mẫu ghi một quyết định
 
 - Mã / ngày / trạng thái: đề xuất, đã thống nhất hoặc thay thế.

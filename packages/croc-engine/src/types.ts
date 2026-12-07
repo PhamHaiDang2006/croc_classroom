@@ -36,6 +36,13 @@ export interface ReceiveOptions {
   timeoutMs: number;
   /** Dừng và báo SIZE_LIMIT_EXCEEDED khi đã nhận quá số byte này. */
   maxBytes?: number;
+  /**
+   * Giữ phần đã nhận khi lỗi để lần sau nhận tiếp (croc chỉ xin các đoạn còn thiếu). `outDir` khi đó
+   * là thư mục cố định của bên gọi, chỉ được chứa thư mục tải dở `.receive-partial` của lần trước.
+   * Phần tải dở chỉ dùng lại được khi bên gửi gửi cùng nội dung từ thư mục cùng tên (cùng nguồn);
+   * khác nguồn thì croc nhận mới và phần cũ bị bỏ. Bên gọi vẫn phải kiểm manifest sau khi nhận.
+   */
+  resume?: boolean;
 }
 
 export interface TransferProgress {

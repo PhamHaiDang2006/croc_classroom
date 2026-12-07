@@ -183,6 +183,7 @@ export class Connection {
           if (job.assignmentId === m.assignmentId) jobs.cancel(job.id);
         this.withdraw(m.assignmentId);
         await jobs.files.clear(m.assignmentId);
+        await jobs.clearPartial(m.assignmentId);
         this.emit('assignment', { assignmentId: m.assignmentId, change: 'deleted' });
         break;
       case 'assignment.published':

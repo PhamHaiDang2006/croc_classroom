@@ -68,6 +68,19 @@ describe('TransferMeter', () => {
     expect(meter.finish(8000)).toEqual({ bytes: 8000, durationMs: 2000, averageBytesPerSecond: 4000 });
   });
 
+  it('measures a resumed transfer from the partial it continues, not as a burst of speed', () => {
+    const c = clock();
+    const meter = new TransferMeter(c.now);
+    c.advance(1000); // handshake and croc checking the partial file
+    meter.rebase(6_000_000);
+    c.advance(1000);
+    // Without the rebase this would read 7 MB/s; only 1 MB actually crossed the network.
+    expect(meter.sample(7_000_000)).toBe(1_000_000);
+    c.advance(1000);
+    meter.sample(8_000_000);
+    expect(meter.finish(8_000_000)).toEqual({ bytes: 2_000_000, durationMs: 3000, averageBytesPerSecond: 2_000_000 / 3 });
+  });
+
   it('reports a positive duration even when the transfer is instantaneous', () => {
     const c = clock();
     const meter = new TransferMeter(c.now);

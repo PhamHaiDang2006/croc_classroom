@@ -40,6 +40,7 @@ triển khai phần phụ thuộc vào một nhóm hợp đồng khi cột "Revi
 | v1 (sửa nội bộ server, M3) | 2026-11-17 | `C/Backend` | Khoá "một vé chưa kết thúc" theo từng loại vé; `onSubmissionStored` bỏ `manifestHash` (C tự tính), trả `supersededStorageRefs`, C chuyển vé sang `xong`; D ghi vé vào `tickets` khi mở | Chờ D review |
 | v1 (bổ sung, tương thích) | 2026-11-30 | `maybe-final` | `POST /tickets/:id/sender-ready`; `TicketInfo.senderReady`; `Transfer.onReady` trong croc-engine. Bên nhận chỉ chạy croc sau khi bên gửi đã vào phòng relay (croc 10.7.0 hỏng bắt tay nếu bên nhận vào trước). Xem D-011 | Chờ B/D review |
 | v2 | 2026-11-30 | `maybe-final` | Mã hóa payload đầu-cuối lấy từ `D_role` (`c22f204`), bỏ phần tài khoản vận hành: endpoint khóa công khai, `encryption` thay `manifest` khi tạo bài/nộp bài, descriptor trong DTO bài/thu bài, IPC `crypto.*`, `verifiedFingerprints`, `expectedFingerprint` (bỏ ở D-016), migration 4. IPC `TransferEvent` thêm `bytesPerSecond`, `transferStats` (tùy chọn). Xem D-012, D-013 | **Đã gỡ 2026-12-07 (D-017)**, trừ số đo tốc độ IPC |
+| v1 (bổ sung, tương thích) | 2026-12-07 | `main` | `ReceiveOptions.resume` trong croc-engine (tùy chọn, mặc định tắt): giữ phần tải dở `.receive-partial` và nhận tiếp. Desktop dùng cho nhận đề và thu bài. Không đổi REST/WS. Xem D-018 | Chờ D review |
 | v1 (quay lại) | 2026-12-07 | `main` | Bỏ mã hóa đầu-cuối: REST, DTO, mã lỗi về đúng v1; IPC bỏ `crypto.*`, `filesHidden`; giữ `bytesPerSecond`, `transferStats` và mã lỗi client `SERVER_INCOMPATIBLE`. Migration 4 vẫn giữ (bảng/cột không dùng) để CSDL đã chạy v2 mở được. Xem D-017 | Người dùng quyết định |
 
 `CONTRACT_VERSION` trong `packages/shared/src/constants.ts` phải khớp bảng này; `/health` trả về số này.
@@ -91,8 +92,9 @@ Kết quả chạy với mock không chứng minh luồng thật. Thông tin đ�
   `bytesPerSecond` chỉ có khi `phase = transferring`, tính trên cửa sổ trượt khoảng 3 giây với
   mốc 0 byte lúc croc bắt đầu làm mẫu đầu, và bỏ qua khi khoảng đo ngắn hơn 250 ms (croc chỉ báo
   khi số byte tăng và hay báo theo cụm, nên file nhỏ có thể không có).
-- `transferStats` có từ khi lượt croc thành công: `bytes` là số byte qua croc, `durationMs` tính
-  từ lúc croc chạy nên gồm thời gian bắt tay; lượt nhận đề thử lại thay bằng số đo mới. Đây là số đo phía client, server không lưu.
+- `transferStats` có từ khi lượt croc thành công: `bytes` là số byte qua croc (lượt tải tiếp chỉ
+  tính phần còn thiếu, D-018), `durationMs` tính từ lúc croc chạy nên gồm thời gian bắt tay; lượt
+  nhận đề thử lại thay bằng số đo mới. Đây là số đo phía client, server không lưu.
 
 **Lỗi REST**
 - Body lỗi luôn là `{ error: { code, message, details? } }`; HTTP status theo `ERROR_HTTP_STATUS`.

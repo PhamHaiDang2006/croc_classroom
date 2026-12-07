@@ -278,6 +278,7 @@ export class Desktop {
       await a.api.call('deleteAssignment', p.assignmentId);
       a.ws.withdraw(p.assignmentId);
       await a.files.clear(p.assignmentId);
+      await a.jobs.clearPartial(p.assignmentId);
       await rm(join(a.files.root, 'uploads', p.assignmentId), { recursive: true, force: true });
       return null;
     },

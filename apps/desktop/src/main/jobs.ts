@@ -1,9 +1,10 @@
 import { randomUUID } from 'node:crypto';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdir, readdir, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import type { CrocEngine, Transfer } from '@croc-classroom/croc-engine';
 import {
+  IdSchema,
   isTerminalTicketStatus,
   type AppSettings,
   type ClientConfig,
@@ -126,7 +127,11 @@ export class Jobs {
       if (['huy', 'het_han', 'loi'].includes(info.status)) this.cancel(job.id);
     }
   }
-  async move(job: Job, ticket: IssuedTicket, dir: string, send: boolean) {
+  /**
+   * `resume`: nhận vào thư mục tải dở cố định (`partialDir`) để lần thử lại tải tiếp phần còn thiếu
+   * thay vì tải lại từ đầu. Phần tải dở bị bỏ khi đã nhận xong (dù manifest đúng hay sai).
+   */
+  async move(job: Job, ticket: IssuedTicket, dir: string, send: boolean, resume = false) {
     if (ticket.assignmentId !== job.assignmentId) throw new TransferFailure('internal');
     job.ticket = ticket;
     job.signal.throwIfAborted();
@@ -139,12 +144,20 @@ export class Jobs {
     };
     const transfer = send
       ? this.engine.send({ ...options, payloadDir: dir })
-      : this.engine.receive({ ...options, outDir: dir, maxBytes: ticket.totalBytes });
+      : this.engine.receive({ ...options, outDir: dir, maxBytes: ticket.totalBytes, resume });
     job.transfer = transfer;
     job.stats = undefined;
     const meter = new TransferMeter();
+    // croc báo tiến trình tính cả phần đã có; mốc đầu tiên của lượt tải tiếp là phần đó.
+    let rebase = resume && (await readdir(dir).catch(() => [] as string[])).length > 0;
     job.update('transferring');
     const unsub = transfer.onProgress((p) => {
+      if (rebase && p.bytesDone > 0) {
+        rebase = false;
+        meter.rebase(p.bytesDone);
+        job.update('transferring', { bytesDone: p.bytesDone });
+        return;
+      }
       const bytesPerSecond = meter.sample(p.bytesDone);
       job.update('transferring', { bytesDone: p.bytesDone, ...(bytesPerSecond === undefined ? {} : { bytesPerSecond }) });
     });
@@ -243,9 +256,11 @@ export class Jobs {
     )
       throw new ClientError('BUSY', 'Đang nhận đề này.');
     return this.start('fetch', id, async (job) => {
+      const dir = partialDir(this.files.root, 'fetch', id);
       for (let attempt = 0; ; attempt++) {
-        const dir = await mkdtemp(join(this.files.temp, 'fetch-'));
+        let discard = false;
         try {
+          await preparePartial(dir);
           this.queued.add(id);
           const issued = await this.api.call('fetch', id, { localSubnets: this.subnets() });
           let ticket: IssuedTicket;
@@ -255,7 +270,9 @@ export class Jobs {
             ticket = this.ready.get(id)!;
           } else ticket = issued.ticket;
           this.queued.delete(id);
-          await this.move(job, ticket, dir, false);
+          await this.move(job, ticket, dir, false, true);
+          // Đã nhận xong: dù đúng hay sai manifest, phần tải dở không còn dùng để tải tiếp.
+          discard = true;
           job.update('verifying');
           await verify(dir, manifest);
           await this.folders.installWork(this.settings().workDir, id, title, dir, manifest);
@@ -284,10 +301,15 @@ export class Jobs {
         } finally {
           if (this.queued.delete(id)) await this.api.call('leaveFetchQueue', id).catch(() => {});
           this.ready.delete(id);
-          await rm(dir, { recursive: true, force: true });
+          if (discard) await rm(dir, { recursive: true, force: true });
         }
       }
     });
+  }
+  /** Bỏ phần tải dở (đề và bài nộp) của một bài đã bị xoá. */
+  async clearPartial(assignmentId: string) {
+    await rm(partialDir(this.files.root, 'fetch', assignmentId), { recursive: true, force: true });
+    await rm(partialDir(this.files.root, 'collect', assignmentId), { recursive: true, force: true });
   }
   private collecting = new Set<string>();
   private collectAgain = new Set<string>();
@@ -304,9 +326,12 @@ export class Jobs {
           if (!row.latest || (await this.version(assignmentId, row.student)) === row.latest.version) continue;
           const { submission, ticket } = await this.api.call('collect', row.latest.submissionId);
           const { operationId } = this.start('collect', assignmentId, async (job) => {
-            const dir = await mkdtemp(join(this.files.temp, 'collect-'));
+            const dir = partialDir(this.files.root, 'collect', assignmentId, submission.submissionId);
+            let discard = false;
             try {
-              await this.move(job, ticket, dir, false);
+              await preparePartial(dir);
+              await this.move(job, ticket, dir, false, true);
+              discard = true;
               job.update('verifying');
               await verify(dir, submission.manifest);
               const detail = await this.api.call('getAssignment', assignmentId);
@@ -315,7 +340,7 @@ export class Jobs {
               await this.confirm(job, ticket);
               await this.folders.markVersion(base, row.student, submission.version);
             } finally {
-              await rm(dir, { recursive: true, force: true });
+              if (discard) await rm(dir, { recursive: true, force: true });
             }
           });
           await this.running.get(operationId)?.done;
@@ -327,6 +352,20 @@ export class Jobs {
         await this.collect(assignmentId);
     }
   }
+}
+/**
+ * Thư mục tải dở cố định của một lượt nhận, nằm trong thư mục tài khoản (không phải thư mục tạm bị
+ * xoá khi đăng xuất) để tải tiếp được cả sau khi tắt app. Đề và mỗi phiên bản bài nộp không đổi sau
+ * khi phát hành, nên khóa theo mã bài / mã bài nộp là đủ.
+ */
+export function partialDir(root: string, kind: 'fetch' | 'collect', ...ids: string[]) {
+  return join(root, 'partial', kind, ...ids.map((id) => IdSchema.parse(id)));
+}
+/** Thư mục tải dở chỉ được chứa phần dở của croc; nội dung khác (ví dụ tắt app giữa lúc kiểm) thì bỏ. */
+async function preparePartial(dir: string) {
+  const entries = await readdir(dir).catch(() => [] as string[]);
+  if (entries.some((name) => name !== '.receive-partial')) await rm(dir, { recursive: true, force: true });
+  await mkdir(dir, { recursive: true });
 }
 class TransferFailure extends ClientError {
   constructor(readonly reason: TransferFailureReason) {

@@ -14,6 +14,8 @@ const MIN_SPAN_MS = 250;
 export class TransferMeter {
   private readonly startedAt: number;
   private samples: { at: number; bytes: number }[];
+  /** Số byte đã có sẵn từ lần tải dở trước (croc báo tiến trình tính cả phần này). */
+  private resumedBytes = 0;
 
   constructor(private readonly now: () => number = () => performance.now()) {
     this.startedAt = now();
@@ -32,9 +34,19 @@ export class TransferMeter {
     return Math.max(0, ((bytesDone - first.bytes) * 1000) / elapsed);
   }
 
-  /** Kết thúc lượt truyền thành công với tổng số byte đã chuyển. */
+  /**
+   * Lượt nhận tiếp phần tải dở: mốc tiến trình đầu tiên của croc nhảy lên phần đã có. Lấy mốc đó
+   * làm gốc để tốc độ không vọt lên ảo, và để số đo cuối chỉ tính phần thật sự đi qua mạng.
+   */
+  rebase(bytesDone: number) {
+    this.resumedBytes = bytesDone;
+    this.samples = [{ at: this.now(), bytes: bytesDone }];
+  }
+
+  /** Kết thúc lượt truyền thành công; `bytes` là tổng dung lượng, trừ phần đã có sẵn khi tải tiếp. */
   finish(bytes: number): TransferStats {
     const durationMs = Math.max(1, Math.round(this.now() - this.startedAt));
-    return { bytes, durationMs, averageBytesPerSecond: (bytes * 1000) / durationMs };
+    const sent = Math.max(0, bytes - this.resumedBytes);
+    return { bytes: sent, durationMs, averageBytesPerSecond: (sent * 1000) / durationMs };
   }
 }

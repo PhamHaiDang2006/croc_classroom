@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { cp, readdir, stat } from 'node:fs/promises';
+import { cp, readdir, rm, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import type {
   CrocEngine,
@@ -120,6 +120,8 @@ export function createLoopbackEngine(): LoopbackEngine {
       const start = { bytesDone: 0, bytesTotal: bytes };
       sender.emit(start);
       receiver.emit(start);
+      // Engine thật chuyển nội dung ra outDir và bỏ thư mục tải dở khi nhận xong.
+      if (receiveOptions.resume) await rm(join(receiveOptions.outDir, '.receive-partial'), { recursive: true, force: true });
       await cp(sendOptions.payloadDir, receiveOptions.outDir, { recursive: true, errorOnExist: false, force: true });
       const end = { bytesDone: bytes, bytesTotal: bytes };
       sender.emit(end);

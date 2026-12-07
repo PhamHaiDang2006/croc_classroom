@@ -78,3 +78,7 @@ Bản này triển khai phạm vi desktop của B trực tiếp trên nền hợ
 - **Gỡ mã hóa đầu-cuối (D-017, cùng ngày):** server, shared và desktop về hợp đồng v1; desktop bỏ
   `encryption.ts`, khóa và sao lưu khóa, `filesHidden`. Giữ đo tốc độ, kiểm phiên bản máy chủ, log.
   Kịch bản e2e không còn cần `keystore.cjs`.
+- **Tải tiếp khi bị ngắt (D-018, cùng ngày):** croc-engine có `resume`; desktop giữ phần tải dở khi
+  nhận đề và thu bài. Đã test: relay croc thật trong `relay.test.ts` (tải tiếp, đổi nguồn, giữ phần
+  dở khi huỷ, từ chối file lạ) và app Electron thật với relay/server cục bộ (đề 400 MB, huỷ giữa
+  chừng, lượt sau bắt đầu ở 199 MB và chỉ truyền 201 MB, nội dung khớp). Chưa thử qua VPS và mạng thật.
