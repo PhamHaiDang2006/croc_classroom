@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { FormEvent, ReactNode } from "react";
+import type { FormEvent, MouseEvent, ReactNode } from "react";
+import { useGSAP } from "@gsap/react";
+import { gsap } from "gsap";
 import { attentionItems, StudentAttention } from './StudentAttention.js';
 import type {
   AppSettings,
@@ -16,6 +18,10 @@ import type {
   SubmissionRowView,
   TransferEvent,
 } from "@croc-classroom/shared";
+
+gsap.registerPlugin(useGSAP);
+
+const motionQuery = "(prefers-reduced-motion: no-preference)";
 
 const date = (value: string | null) =>
   value
@@ -89,11 +95,22 @@ function Modal({
   children: ReactNode;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
-  useEffect(() => {
-    const dialog = ref.current!;
+  useGSAP(() => {
+    const dialog = ref.current;
+    if (!dialog) return;
     dialog.showModal();
-    return () => dialog.close();
-  }, []);
+    const media = gsap.matchMedia();
+    media.add(motionQuery, () => {
+      const timeline = gsap.timeline({ defaults: { ease: "power2.out" } });
+      timeline
+        .fromTo(dialog, { autoAlpha: 0, y: 18, scale: 0.98 }, { autoAlpha: 1, y: 0, scale: 1, duration: 0.24 })
+        .fromTo(Array.from(dialog.children), { autoAlpha: 0, y: 8 }, { autoAlpha: 1, y: 0, duration: 0.2, stagger: 0.05 }, "-=0.1");
+    });
+    return () => {
+      media.revert();
+      if (dialog.open) dialog.close();
+    };
+  }, { scope: ref });
   return (
     <dialog ref={ref} onCancel={(event) => { event.preventDefault(); close(); }} aria-label={title}>
       <div className="dialog-heading">
@@ -171,10 +188,22 @@ function Login({
   demo: boolean;
   onLogin: (value: SessionState) => void;
 }) {
+  const loginRef = useRef<HTMLElement>(null);
   const [role, setRole] = useState<"lecturer" | "student">("lecturer");
   const [activate, setActivate] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  useGSAP(() => {
+    const media = gsap.matchMedia();
+    media.add(motionQuery, () => {
+      const timeline = gsap.timeline({ defaults: { ease: "power2.out" } });
+      timeline
+        .fromTo(".folder-cover", { autoAlpha: 0, xPercent: -3 }, { autoAlpha: 1, xPercent: 0, duration: 0.42 })
+        .fromTo(".login-card", { autoAlpha: 0, y: 18 }, { autoAlpha: 1, y: 0, duration: 0.36 }, "-=0.18")
+        .fromTo(".login-card > *", { autoAlpha: 0, y: 8 }, { autoAlpha: 1, y: 0, duration: 0.22, stagger: 0.045 }, "-=0.08");
+    });
+    return () => media.revert();
+  }, { scope: loginRef });
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     setBusy(true);
@@ -217,7 +246,7 @@ function Login({
     }
   }
   return (
-    <main className="login-layout">
+    <main className="login-layout" ref={loginRef}>
       <section className="folder-cover">
         <a className="brand" href="./">
           <Mark />
@@ -321,6 +350,7 @@ function Workspace({
   session: SessionState;
   demo: boolean;
 }) {
+  const workspaceRef = useRef<HTMLDivElement>(null);
   const lecturer = session.user!.role === "lecturer";
   const [page, setPage] = useState<"assignments" | "attention" | "students" | "settings">(
     "assignments",
@@ -352,6 +382,25 @@ function Workspace({
   const [search, setSearch] = useState("");
   const generation = useRef(0);
   const listGeneration = useRef(0);
+  const { contextSafe } = useGSAP(() => {
+    const media = gsap.matchMedia();
+    media.add(motionQuery, () => {
+      const timeline = gsap.timeline({ defaults: { ease: "power2.out" } });
+      timeline
+        .fromTo(".page-heading", { autoAlpha: 0, y: 12 }, { autoAlpha: 1, y: 0, duration: 0.28 })
+        .fromTo(".motion-panel", { autoAlpha: 0, y: 16 }, { autoAlpha: 1, y: 0, duration: 0.34, stagger: 0.065 }, "-=0.1")
+        .fromTo(".assignment-item", { autoAlpha: 0, x: -10 }, { autoAlpha: 1, x: 0, duration: 0.24, stagger: 0.035 }, "-=0.18")
+        .fromTo(".attention-row", { autoAlpha: 0, x: -10 }, { autoAlpha: 1, x: 0, duration: 0.24, stagger: 0.045 }, "-=0.18");
+    });
+    return () => media.revert();
+  }, { scope: workspaceRef, dependencies: [page], revertOnUpdate: true });
+  useGSAP(() => {
+    const media = gsap.matchMedia();
+    media.add(motionQuery, () => {
+      gsap.fromTo(".detail", { autoAlpha: 0, x: 12 }, { autoAlpha: 1, x: 0, duration: 0.24, ease: "power2.out" });
+    });
+    return () => media.revert();
+  }, { scope: workspaceRef, dependencies: [selected], revertOnUpdate: true });
 
   const refresh = useCallback(async () => {
     const generation = ++listGeneration.current;
@@ -450,6 +499,14 @@ function Workspace({
         setSettings(await unwrap(api.invoke("settings.get")));
     });
   }
+  const animatePress = contextSafe((target: HTMLElement) => {
+    if (!window.matchMedia(motionQuery).matches) return;
+    gsap.fromTo(target, { scale: 0.985 }, { scale: 1, duration: 0.18, ease: "power2.out", clearProps: "transform" });
+  });
+  function handleNavigation(event: MouseEvent<HTMLButtonElement>, next: typeof page) {
+    animatePress(event.currentTarget);
+    void navigate(next);
+  }
   const latestTransfer = Object.values(transfers)
     .filter((event) => event.assignmentId === selected)
     .at(-1);
@@ -537,7 +594,7 @@ function Workspace({
     });
   }
   return (
-    <div className="app-shell">
+    <div className="app-shell" ref={workspaceRef}>
       <header className="masthead">
         <a className="brand" href="./">
           <Mark />
@@ -546,24 +603,24 @@ function Workspace({
         <nav className="side-nav" aria-label="Điều hướng chính">
           <button
             aria-current={page === "assignments" ? "page" : undefined}
-            onClick={() => void navigate("assignments")}
+            onClick={(event) => handleNavigation(event, "assignments")}
           >
             <Icon name="assignments" />Bài tập
             <span className="nav-count">{list.length}</span>
           </button>
           {!lecturer && <button aria-current={page === 'attention' ? 'page' : undefined}
-            onClick={() => void navigate('attention')}>Cần chú ý <span className="nav-count">{attention.length}</span></button>}
+            onClick={(event) => handleNavigation(event, 'attention')}>Cần chú ý <span className="nav-count">{attention.length}</span></button>}
           {lecturer && (
             <button
               aria-current={page === "students" ? "page" : undefined}
-              onClick={() => void navigate("students")}
+              onClick={(event) => handleNavigation(event, "students")}
             >
               <Icon name="students" />Sinh viên
             </button>
           )}
           <button
             aria-current={page === "settings" ? "page" : undefined}
-            onClick={() => void navigate("settings")}
+            onClick={(event) => handleNavigation(event, "settings")}
           >
             <Icon name="settings" />Cài đặt
           </button>
@@ -684,7 +741,7 @@ function Workspace({
               )}
               <div className="work-grid">
                 <section
-                  className="assignment-list"
+                  className="assignment-list motion-panel"
                   aria-label="Danh sách bài tập"
                 >
                   <div className="section-label">
@@ -719,7 +776,10 @@ function Workspace({
                       <button
                         className={`assignment-item ${a.id === selected ? "selected" : ""}`}
                         key={a.id}
-                        onClick={() => setSelected(a.id)}
+                        onClick={(event) => {
+                          animatePress(event.currentTarget);
+                          setSelected(a.id);
+                        }}
                         aria-pressed={a.id === selected}
                       >
                         <div className="assignment-state">
@@ -748,7 +808,7 @@ function Workspace({
                     ))
                   )}
                 </section>
-                <section className="detail" aria-label="Chi tiết bài tập">
+                <section className="detail motion-panel" aria-label="Chi tiết bài tập">
                   {!detail ? (
                     <div className="empty detail-empty">
                       <h2>
@@ -1100,7 +1160,7 @@ function Workspace({
             </>
           )}
           {page === "students" && (
-            <section className="surface roster" aria-label="Danh sách sinh viên">
+            <section className="surface roster motion-panel" aria-label="Danh sách sinh viên">
               <div className="table-scroll">
                 <table>
                   <thead>
@@ -1171,7 +1231,7 @@ function Workspace({
             </section>
           )}
           {page === "settings" && settings && (
-            <section className="surface settings">
+            <section className="surface settings motion-panel">
               {!lecturer && <div className="setting-row">
                 <div>
                   <h3>Nhắc hạn nộp</h3>
