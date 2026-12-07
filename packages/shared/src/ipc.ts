@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { CodePhraseInputSchema } from './code-phrase.js';
 import { IdSchema, TimestampSchema } from './common.js';
+import { Sha256HexSchema } from './manifest.js';
 import type {
   ActivationCodeIssued,
   LecturerAssignment,
@@ -98,6 +99,10 @@ export const ipcInputSchemas = {
   'session.login': z.object({ serverUrl: z.url(), credentials: LoginRequestSchema }),
   'session.activate': z.object({ serverUrl: z.url(), request: ActivateRequestSchema }),
   'session.logout': NoInput,
+  'crypto.status': NoInput,
+  'crypto.exportRecovery': NoInput,
+  'crypto.importRecovery': z.object({ phrase: z.string().min(20).max(200) }),
+  'crypto.roster': NoInput,
 
   'settings.get': NoInput,
   'settings.update': z.object({
@@ -125,6 +130,7 @@ export const ipcInputSchemas = {
     description: DescriptionSchema,
     deadlineAt: TimestampSchema.nullable(),
     selectionId: z.string().min(1),
+    verifiedFingerprints: z.array(z.object({ userId: IdSchema, fingerprint: Sha256HexSchema })).max(100),
   }),
   'assignments.retryUpload': AssignmentIdInput,
   'assignments.update': z.object({ assignmentId: IdSchema, changes: UpdateAssignmentRequestSchema }),
@@ -133,7 +139,7 @@ export const ipcInputSchemas = {
   'submissions.list': AssignmentIdInput,
   'submissions.collectNow': z.object({ assignmentId: IdSchema.optional() }),
 
-  'student.join': z.object({ codePhrase: CodePhraseInputSchema }),
+  'student.join': z.object({ codePhrase: CodePhraseInputSchema, expectedFingerprint: Sha256HexSchema }),
   'student.listAssignments': NoInput,
   'student.getAssignment': AssignmentIdInput,
   'student.fetch': AssignmentIdInput,
@@ -147,6 +153,10 @@ export interface IpcOutputs {
   'session.login': SessionState;
   'session.activate': SessionState;
   'session.logout': SessionState;
+  'crypto.status': { fingerprint: string | null; recoveryRequired: boolean };
+  'crypto.exportRecovery': { saved: boolean; phrase: string | null };
+  'crypto.importRecovery': { fingerprint: string };
+  'crypto.roster': { students: { userId: string; mssv: string; fullName: string; fingerprint: string }[] };
 
   'settings.get': AppSettings;
   'settings.update': AppSettings;
@@ -214,6 +224,16 @@ export type TransferPhase =
   | 'cancelled'
   | 'timeout';
 
+/** Số đo một lượt croc thành công, đo tại máy này (không phải số liệu server). */
+export interface TransferStats {
+  /** Số byte đã truyền qua croc (gói mã hóa nếu payload được mã hóa). */
+  bytes: number;
+  /** Từ lúc croc bắt đầu đến khi truyền xong; gồm cả thời gian bắt tay với relay/peer. */
+  durationMs: number;
+  /** `bytes / durationMs`, quy ra byte/giây. */
+  averageBytesPerSecond: number;
+}
+
 export interface TransferEvent {
   operationId: string;
   kind: TransferOperationKind;
@@ -221,6 +241,10 @@ export interface TransferEvent {
   phase: TransferPhase;
   bytesDone: number;
   bytesTotal: number;
+  /** Có khi phase = transferring và đã đủ mẫu tiến trình: tốc độ hiện tại (byte/giây, cửa sổ trượt vài giây). */
+  bytesPerSecond?: number;
+  /** Có từ khi lượt croc thành công (phase verifying/succeeded). Lượt thử lại thay bằng số đo mới. */
+  transferStats?: TransferStats;
   /** Có khi phase = queued. */
   queuePosition?: number;
   /** Có khi phase = failed/timeout/cancelled. */

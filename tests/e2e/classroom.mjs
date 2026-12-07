@@ -25,7 +25,7 @@ async function client(role){
   await page.waitForFunction(()=>!!window.croc);
   await page.evaluate(()=>{window.events=[];window.croc.on('transfer',e=>window.events.push(e));});
   async function call(channel,input){
-    const res=await page.evaluate(([channel,input])=>window.croc.invoke(channel,input),[channel,input]);
+    const res=await page.evaluate(([channel,input,hasInput])=>hasInput?window.croc.invoke(channel,input):window.croc.invoke(channel),[channel,input,input!==undefined]);
     assert.equal(res.ok,true,channel+': '+res.error?.code);
     return res.data;
   }
@@ -55,16 +55,22 @@ try{
   await gv.call('settings.update',{seedingEnabled:false});
   await writeFile(join(src,'đề.txt'),'Đề kiểm tra');
   const {selectionId}=await gv.choose('dialog.pickPayload',src,{mode:'directory'});
-  const {assignment,operationId}=await gv.call('assignments.create',{selectionId,title:'Bài thật',description:'',deadlineAt:null});
+  // The local fixture explicitly trusts this student's key; this does not test out-of-band verification UX.
+  const verifiedFingerprints=(await gv.call('crypto.roster')).students.map(({userId,fingerprint})=>({userId,fingerprint}));
+  const {assignment,operationId}=await gv.call('assignments.create',{selectionId,title:'Bài thật',description:'',deadlineAt:null,verifiedFingerprints});
   await gv.done(operationId);
   const assignmentId=assignment.id;
-  await sv.call('student.join',{codePhrase:assignment.codePhrase});
+  // Treat the lecturer's local key fingerprint as the test's out-of-band trust fixture.
+  const expectedFingerprint=(await gv.call('crypto.status')).fingerprint;
+  assert.ok(expectedFingerprint);
+  await sv.call('student.join',{codePhrase:assignment.codePhrase,expectedFingerprint});
   // Hold the only worker slot with an unfulfilled upload. The sender cannot publish it.
   const login=await fetch(url+'/auth/login',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({role:'lecturer',username:'teacher',password})});
   assert.equal(login.status,200);
   const headers={'content-type':'application/json',authorization:'Bearer '+(await login.json()).token};
-  const manifest=(await gv.call('assignments.get',{assignmentId})).manifest;
-  const pending=await fetch(url+'/assignments',{method:'POST',headers,body:JSON.stringify({title:'Pending',manifest,deadlineAt:null})});
+  const detail=await gv.call('assignments.get',{assignmentId});
+  assert.ok(detail.encryption);
+  const pending=await fetch(url+'/assignments',{method:'POST',headers,body:JSON.stringify({title:'Pending',description:'',deadlineAt:null,encryption:detail.encryption})});
   assert.equal(pending.status,201);
   const {ticket}=await pending.json();
   const report=await fetch(url+'/tickets/'+ticket.ticketId+'/result',{method:'POST',headers,body:JSON.stringify({outcome:'succeeded'})});
@@ -76,7 +82,7 @@ try{
   assert.equal((await expired.json()).status,'het_han');
   console.log('Worker authority, expiry, queue and ticket.ready passed.');
   assert.equal(await readFile(join(work,'Bài thật','đề.txt'),'utf8'),'Đề kiểm tra');
-  console.log('Upload, publish and verified fetch from VPS passed.');
+  console.log('Upload, publish and verified fetch from local worker passed.');
   for(const version of [1,2]){
     const file=join(src,'answer.txt'),content='Lời giải '+version;
     await writeFile(file,content);

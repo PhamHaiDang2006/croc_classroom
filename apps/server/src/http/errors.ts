@@ -48,6 +48,8 @@ export const DEFAULT_ERROR_MESSAGES: Record<ApiErrorCode, string> = {
   CAPACITY_EXHAUSTED: 'Máy chủ đang bận, vui lòng thử lại sau',
   TICKET_STATE_INVALID: 'Lượt truyền không còn ở trạng thái phù hợp',
   SUBMISSION_SUPERSEDED: 'Đã có bản nộp mới hơn',
+  CRYPTO_KEY_MISSING: 'Tài khoản chưa đăng ký khóa mã hóa',
+  CRYPTO_KEY_CONFLICT: 'Khóa mã hóa đã được đăng ký khác',
 };
 
 export function appError(code: ApiErrorCode, message?: string, details?: unknown): AppError {

@@ -16,7 +16,7 @@ function insertUser(db: ReturnType<typeof openDatabase>, values: Record<string, 
 }
 
 describe('migration', () => {
-  it('tạo đủ bảng của system-design mục 9 và ghi phiên bản schema', () => {
+  it('tạo các bảng của mọi migration và ghi phiên bản schema', () => {
     const db = openDatabase(':memory:');
     expect(migrate(db)).toEqual(migrations.map((m) => m.id));
     expect(schemaVersion(db)).toBe(migrations.at(-1)!.id);
@@ -24,7 +24,10 @@ describe('migration', () => {
       .prepare(`SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name`)
       .all()
       .map((r) => (r as { name: string }).name);
-    expect(tables).toEqual(['assignments', 'holdings', 'participants', 'payload_gc', 'sessions', 'submissions', 'tickets', 'users']);
+    expect(tables).toEqual([
+      'assignments', 'crypto_public_keys', 'holdings', 'participants', 'payload_gc', 'sessions',
+      'submissions', 'tickets', 'users',
+    ]);
   });
 
   it('chạy lại không làm gì; từ chối CSDL mới hơn mã nguồn', () => {
@@ -43,7 +46,7 @@ describe('migration', () => {
       migrate(db, migrations.filter((m) => m.id <= 2));
       db.prepare(`INSERT INTO assignments (id, title, code_phrase, status, manifest_json, total_size, file_count, created_at)
         VALUES ('a', 'Bài cũ', 'sao-mai-xanh-042', 'dang_tai_len', '{}', 1, 1, ?)`).run(now);
-      expect(migrate(db)).toEqual([3]);
+      expect(migrate(db)).toEqual([3, 4]);
       expect(db.prepare('SELECT title, deleting FROM assignments').get()).toEqual({ title: 'Bài cũ', deleting: 0 });
       db.prepare('UPDATE assignments SET deleting = 1').run();
       db.close();

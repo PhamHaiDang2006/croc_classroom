@@ -1,5 +1,8 @@
 # Hợp đồng giao tiếp
 
+**Mã nguồn hiện dùng hợp đồng v2 (`CONTRACT_VERSION = 2`)**: v2 thêm mã hóa payload đầu-cuối và số
+đo tốc độ truyền trong sự kiện IPC `transfer`. Phần này chưa được A/B/D review; xem bảng phiên bản.
+
 **Trạng thái: hợp đồng v1 đã có định nghĩa thực thi trong mã nguồn (bootstrap M0, C, 2026-11-17)
 nhưng CHƯA được các bên sử dụng review.** Chưa phần nào được coi là đã chốt. Không bắt đầu
 triển khai phần phụ thuộc vào một nhóm hợp đồng khi cột "Review" của nhóm đó còn trống.
@@ -35,6 +38,7 @@ triển khai phần phụ thuộc vào một nhóm hợp đồng khi cột "Revi
 | v1 (bổ sung nội bộ server, M2) | 2026-11-17 | `C/Backend` | `TransferOutcomeHandler.onFetchVerified`; port `SeedingStats`; cột `assignments.storage_ref` (migration 2) | Chờ D review |
 | v1 (sửa nội bộ server, M3) | 2026-11-17 | `C/Backend` | Khoá "một vé chưa kết thúc" theo từng loại vé; `onSubmissionStored` bỏ `manifestHash` (C tự tính), trả `supersededStorageRefs`, C chuyển vé sang `xong`; D ghi vé vào `tickets` khi mở | Chờ D review |
 | v1 (bổ sung, tương thích) | 2026-11-30 | `maybe-final` | `POST /tickets/:id/sender-ready`; `TicketInfo.senderReady`; `Transfer.onReady` trong croc-engine. Bên nhận chỉ chạy croc sau khi bên gửi đã vào phòng relay (croc 10.7.0 hỏng bắt tay nếu bên nhận vào trước). Xem D-011 | Chờ B/D review |
+| v2 | 2026-11-30 | `maybe-final` | Mã hóa payload đầu-cuối lấy từ `D_role` (`c22f204`), bỏ phần tài khoản vận hành: endpoint khóa công khai, `encryption` thay `manifest` khi tạo bài/nộp bài, descriptor trong DTO bài/thu bài, IPC `crypto.*`, `verifiedFingerprints`, `expectedFingerprint`, migration 4. IPC `TransferEvent` thêm `bytesPerSecond`, `transferStats` (tùy chọn). Xem D-012, D-013 | Người dùng giao tính năng; chờ A/B/D review |
 
 `CONTRACT_VERSION` trong `packages/shared/src/constants.ts` phải khớp bảng này; `/health` trả về số này.
 
@@ -54,6 +58,7 @@ không chép lại schema.
 | Thống kê seeder (nội bộ server) | [`apps/server/src/ports/seeding.ts`](../apps/server/src/ports/seeding.ts) | D | C | |
 | Manifest | [`packages/shared/src/manifest.ts`](../packages/shared/src/manifest.ts), [`node/manifest-fs.ts`](../packages/shared/src/node/manifest-fs.ts) | B, C | D | |
 | Schema CSDL | [`apps/server/src/db/migrations.ts`](../apps/server/src/db/migrations.ts) | C | D | |
+| Mã hóa payload / khóa công khai | [`packages/shared/src/crypto.ts`](../packages/shared/src/crypto.ts), `rest.ts`, `dto.ts`, `ipc.ts`; cài đặt ở [`apps/desktop/src/main/encryption.ts`](../apps/desktop/src/main/encryption.ts), [`apps/server/src/crypto.ts`](../apps/server/src/crypto.ts) | C; B cung cấp crypto phía client | A, B, D | |
 
 Người review ghi tên + ngày vào cột "Review" khi đồng ý, hoặc ghi đề xuất sửa vào
 `docs/handoffs/<vai-tro>-contract-requests.md`.
@@ -78,6 +83,27 @@ Kết quả chạy với mock không chứng minh luồng thật. Thông tin đ�
 - Code phrase dạng `tu-tu-tu-NNN` (≈ 31 bit), không phân biệt hoa thường; client gõ lỏng được
   chuẩn hoá bằng `normalizeCodePhrase`.
 - Mã kích hoạt Crockford base32 `XXXX-XXXX-XXXX`; so sánh sau `normalizeActivationCode`.
+
+**Payload mã hóa đầu-cuối (v2)**
+- Bài và bài nộp mới bắt buộc có encrypted descriptor; bản ghi cũ có descriptor `null` là
+  legacy/plaintext và không được hiển thị như đã mã hóa. Không tự chuyển đổi bản cũ.
+- Client mã hóa nội dung, tên/đường dẫn và manifest plaintext thành một gói `CROCPAY1`
+  (AES-256-GCM); descriptor ký Ed25519; khóa dữ liệu bọc cho từng người nhận bằng
+  X25519 + HKDF-SHA256. Server chỉ lưu manifest ciphertext, kiểm tra key đã đăng ký, chữ ký,
+  fingerprint và roster nhưng không thể kiểm tra manifest plaintext.
+- Khóa riêng chỉ ở desktop (Electron `safeStorage`); fingerprint phải xác minh ngoài băng
+  trước khi tin public key. Private key và recovery phrase không đi qua API hay log server.
+- Tiêu đề/mô tả bài, tài khoản, thời điểm và metadata truyền tải vẫn hiển thị với server.
+- Client từ chối giải mã khi thiếu wrapped key, sai fingerprint/chữ ký hoặc xác thực
+  ciphertext thất bại. SV kích hoạt sau lúc phát hành không join được bài đã mã hóa.
+
+**Tốc độ truyền (IPC, v2)**
+- Main đo ở chính máy GV/SV cho mọi lượt croc (tải đề, nhận đề, nộp bài, thu bài, chia sẻ).
+  `bytesPerSecond` chỉ có khi `phase = transferring` và đã có ít nhất hai mốc tiến trình trong
+  cửa sổ trượt khoảng 3 giây (croc chỉ báo khi số byte tăng nên file nhỏ có thể không có).
+- `transferStats` có từ khi lượt croc thành công: `bytes` là số byte qua croc (gói mã hóa,
+  không phải dung lượng plaintext), `durationMs` tính từ lúc croc chạy nên gồm thời gian bắt
+  tay; lượt nhận đề thử lại thay bằng số đo mới. Đây là số đo phía client, server không lưu.
 
 **Lỗi REST**
 - Body lỗi luôn là `{ error: { code, message, details? } }`; HTTP status theo `ERROR_HTTP_STATUS`.
@@ -178,6 +204,7 @@ Kết quả chạy với mock không chứng minh luồng thật. Thông tin đ�
 | Lượt truyền treo giữ slot VPS đến hết hạn (đề 1 GB ≈ 2,9 giờ) | Chưa đề xuất | Huỷ khi tiến trình không tăng sau một khoảng thời gian | D, B |
 | Định dạng code croc và cách relay chia phòng | `CrocEngine.generateCode()` | B kiểm chứng với croc 10.7.0 khi nhiều lượt chạy song song | B |
 | Tiêu chí hiệu năng và thử LAN thật | Chưa đề xuất | Con số đo được | Cả nhóm |
+| Review contract v2 (E2EE, số đo tốc độ) và thử đa máy/VPS | Đã có trong `maybe-final`, chưa commit | Review A/B/D; E2E qua VPS với dữ liệu mã hóa | A, B, D |
 
 ## Quy trình thay đổi
 

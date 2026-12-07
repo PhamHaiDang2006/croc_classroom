@@ -36,6 +36,13 @@ const size = (bytes: number) =>
     : bytes < 1048576
       ? `${(bytes / 1024).toFixed(1)} KB`
       : `${(bytes / 1048576).toFixed(1)} MB`;
+const rate = (bytesPerSecond: number) => `${size(Math.round(bytesPerSecond))}/giây`;
+const duration = (ms: number) =>
+  ms < 1000
+    ? `${Math.round(ms)} ms`
+    : ms < 60000
+      ? `${(ms / 1000).toFixed(1)} giây`
+      : `${Math.floor(ms / 60000)} phút ${Math.round((ms % 60000) / 1000)} giây`;
 const phases: Record<TransferEvent["phase"], string> = {
   preparing: "Đang chuẩn bị",
   queued: "Đang xếp hàng",
@@ -366,6 +373,10 @@ function Workspace({
   const [rows, setRows] = useState<SubmissionRowView[]>([]);
   const [students, setStudents] = useState<Student[]>([]);
   const [settings, setSettings] = useState<AppSettings | null>(null);
+  const [cryptoStatus, setCryptoStatus] = useState<{ fingerprint: string | null; recoveryRequired: boolean } | null>(null);
+  const [cryptoRoster, setCryptoRoster] = useState<{ userId: string; mssv: string; fullName: string; fingerprint: string }[]>([]);
+  const [recoveryPhrase, setRecoveryPhrase] = useState<string | null>(null);
+  const [importPhrase, setImportPhrase] = useState("");
   const [transfers, setTransfers] = useState<Record<string, TransferEvent>>({});
   const [receipt, setReceipt] = useState<Receipt | null>(null);
   const [message, setMessage] = useState("");
@@ -374,7 +385,7 @@ function Workspace({
   const [loading, setLoading] = useState(true);
   const [connection, setConnection] = useState("connecting");
   const [modal, setModal] = useState<
-    "create" | "delete" | "import" | "deadline" | "cache" | null
+    "create" | "delete" | "import" | "deadline" | "cache" | "crypto-import" | null
   >(null);
   const [selection, setSelection] = useState<PayloadSelection | null>(null);
   const [review, setReview] = useState<{ id: string; payload: PayloadSelection; previous: number } | null>(null);
@@ -495,8 +506,10 @@ function Workspace({
       if (next === "attention") await refresh();
       if (next === "students")
         setStudents(await unwrap(api.invoke("students.list")));
-      if (next === "settings")
+      if (next === "settings") {
         setSettings(await unwrap(api.invoke("settings.get")));
+        setCryptoStatus(await unwrap(api.invoke("crypto.status")));
+      }
     });
   }
   const animatePress = contextSafe((target: HTMLElement) => {
@@ -578,6 +591,10 @@ function Workspace({
     const data = new FormData(e.currentTarget);
     await run(async () => {
       if (!selection) throw new Error("Hãy chọn bộ file đề bài trước.");
+      const verifiedFingerprints = cryptoRoster.map((student) => ({
+        userId: student.userId,
+        fingerprint: String(data.get(`fingerprint-${student.userId}`) ?? "").trim().toLowerCase(),
+      }));
       const deadline = String(data.get("deadline") ?? "");
       const result = await unwrap(
         api.invoke("assignments.create", {
@@ -585,6 +602,7 @@ function Workspace({
           description: String(data.get("description")),
           deadlineAt: deadline ? new Date(deadline).toISOString() : null,
           selectionId: selection.selectionId,
+          verifiedFingerprints,
         }),
       );
       track(result.operationId, result.assignment.id, 'upload', result.assignment.totalSize);
@@ -678,6 +696,9 @@ function Workspace({
                 onClick={() => {
                   setSelection(null);
                   setModal("create");
+                  if (!demo) void run(async () => {
+                    setCryptoRoster((await unwrap(api.invoke("crypto.roster"))).students);
+                  });
                 }}
               >
                 + Tạo bài tập
@@ -717,9 +738,10 @@ function Workspace({
                     const codePhrase = String(
                       new FormData(e.currentTarget).get("code"),
                     );
+                    const expectedFingerprint = String(new FormData(e.currentTarget).get("fingerprint")).trim().toLowerCase();
                     void run(async () => {
                       const joined = await unwrap(
-                        api.invoke("student.join", { codePhrase }),
+                        api.invoke("student.join", { codePhrase, expectedFingerprint }),
                       );
                       await refresh();
                       setSelected(joined.id);
@@ -731,6 +753,16 @@ function Workspace({
                     id="join-code"
                     name="code"
                     placeholder="Ví dụ: sao-mai-xanh-042"
+                    required
+                  />
+                  <label htmlFor="join-fingerprint">Fingerprint giảng viên (xác minh qua kênh độc lập)</label>
+                  <input
+                    id="join-fingerprint"
+                    name="fingerprint"
+                    minLength={64}
+                    maxLength={64}
+                    pattern="[0-9a-fA-F]{64}"
+                    placeholder="64 ký tự hex do giảng viên cung cấp"
                     required
                   />
                   <button disabled={busy} className={!detail ? "primary" : ""}>
@@ -974,6 +1006,19 @@ function Workspace({
                             max={Math.max(1, latestTransfer.bytesTotal)}
                             value={latestTransfer.bytesDone}
                           />
+                          {latestTransfer.phase === "transferring" &&
+                            latestTransfer.bytesPerSecond !== undefined && (
+                              <p className="transfer-speed">
+                                Tốc độ hiện tại: {rate(latestTransfer.bytesPerSecond)}
+                              </p>
+                            )}
+                          {latestTransfer.transferStats && (
+                            <p className="transfer-speed">
+                              Đã truyền {size(latestTransfer.transferStats.bytes)} trong{" "}
+                              {duration(latestTransfer.transferStats.durationMs)} · trung bình{" "}
+                              {rate(latestTransfer.transferStats.averageBytesPerSecond)}
+                            </p>
+                          )}
                           {latestTransfer.queuePosition && (
                             <p>
                               Vị trí hàng đợi: {latestTransfer.queuePosition}
@@ -1257,6 +1302,30 @@ function Workspace({
                   Nhắc trên máy này
                 </label>
               </div>}
+              <div className="setting-row">
+                <div>
+                  <h3>Khóa mã hóa đầu cuối</h3>
+                  <p>{cryptoStatus?.recoveryRequired ? 'Thiếu khóa cục bộ; hãy khôi phục từ bản sao lưu trước khi nhận/nộp nội dung mới.' : 'Fingerprint công khai để trao đổi và xác minh qua kênh độc lập.'}</p>
+                  {cryptoStatus?.fingerprint && <code>{cryptoStatus.fingerprint}</code>}
+                  {!cryptoStatus?.fingerprint && <p className="error">Chưa có khóa cục bộ. Cần khôi phục khóa.</p>}
+                </div>
+                <div className="actions">
+                  {cryptoStatus?.fingerprint && <button disabled={busy} onClick={() => void run(async () => {
+                    await navigator.clipboard.writeText(cryptoStatus.fingerprint!);
+                    setMessage('Đã sao chép fingerprint của bạn.');
+                  })}>Sao chép fingerprint</button>}
+                  <button disabled={busy || !cryptoStatus?.fingerprint} onClick={() => void run(async () => {
+                    const backup = await unwrap(api.invoke('crypto.exportRecovery'));
+                    if (backup.saved && backup.phrase) setRecoveryPhrase(backup.phrase);
+                  })}>Tạo bản sao lưu khóa</button>
+                  {cryptoStatus?.recoveryRequired && <button disabled={busy} onClick={() => setModal('crypto-import')}>Khôi phục khóa</button>}
+                </div>
+              </div>
+              {recoveryPhrase && <div className="notice" role="status">
+                <strong>Lưu cụm khôi phục ở nơi an toàn, tách khỏi thiết bị này. Không thể xem lại sau khi đóng.</strong>
+                <code>{recoveryPhrase}</code>
+                <button onClick={() => setRecoveryPhrase(null)}>Đã lưu</button>
+              </div>}
               <h2>Thư mục lưu bài</h2>
               {(["workDir", "collectDir"] as const).map((field) => (
                 <div className="setting-row" key={field}>
@@ -1361,6 +1430,7 @@ function Workspace({
                 ? "Xoá bài tập này?"
                 : modal === "import"
                   ? "Nhập danh sách sinh viên"
+                  : modal === 'crypto-import' ? 'Khôi phục khóa mã hóa'
                   : modal === 'cache' ? 'Xoá cache chia sẻ?' : "Thay đổi hạn nộp"
           }
           close={() => {
@@ -1419,11 +1489,44 @@ function Workspace({
                   </small>
                 )}
               </div>
+              <fieldset>
+                <legend>Xác minh fingerprint từng sinh viên đã kích hoạt</legend>
+                <p>Đối chiếu fingerprint hiển thị với giá trị nhận từ chính sinh viên qua kênh độc lập đáng tin cậy. Không xác minh bằng cách hỏi lại qua cùng máy chủ.</p>
+                {cryptoRoster.map((student) => (
+                  <label key={student.userId}>
+                    {student.fullName} · {student.mssv}
+                    <small>Fingerprint trên máy chủ: {student.fingerprint}</small>
+                    <input
+                      name={`fingerprint-${student.userId}`}
+                      minLength={64}
+                      maxLength={64}
+                      pattern="[0-9a-fA-F]{64}"
+                      placeholder="Nhập fingerprint đã xác minh"
+                      required
+                    />
+                  </label>
+                ))}
+                {cryptoRoster.length === 0 && <p>Chưa có sinh viên kích hoạt có khóa mã hóa để xác minh.</p>}
+              </fieldset>
               <button className="primary" disabled={busy || !selection}>
                 {busy ? "Đang tạo…" : "Tạo và tải đề lên"}
               </button>
             </form>
           )}
+          {modal === 'crypto-import' && <form onSubmit={(event) => {
+            event.preventDefault();
+            void run(async () => {
+              const restored = await unwrap(api.invoke('crypto.importRecovery', { phrase: importPhrase }));
+              setCryptoStatus({ fingerprint: restored.fingerprint, recoveryRequired: false });
+              setImportPhrase('');
+              setModal(null);
+              setMessage('Đã khôi phục khóa mã hóa.');
+            });
+          }}>
+            <p>Chọn tệp bản sao lưu trong hộp thoại tiếp theo, rồi nhập cụm khôi phục đã lưu khi tạo bản sao.</p>
+            <label>Cụm khôi phục<input value={importPhrase} onChange={(event) => setImportPhrase(event.target.value)} minLength={20} maxLength={200} required /></label>
+            <button className="primary" disabled={busy || importPhrase.length < 20}>Chọn bản sao lưu và khôi phục</button>
+          </form>}
           {modal === "delete" && (
             <>
               <p>

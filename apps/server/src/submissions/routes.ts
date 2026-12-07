@@ -7,7 +7,7 @@ import type { SubmissionsService } from './service.js';
 export function submissionRoutes(service: SubmissionsService): RouteModule {
   return (app, deps) => {
     // Sinh viên
-    registerEndpoint(app, endpoints.submit, ({ auth, params, body }) => service.submit(auth.userId, params.id, body.manifest), deps);
+    registerEndpoint(app, endpoints.submit, ({ auth, params, body }) => service.submit(auth.userId, params.id, body.encryption), deps);
     registerEndpoint(app, endpoints.myReceipt, async ({ auth, params }) => service.myReceipt(auth.userId, params.id), deps);
 
     // Giảng viên

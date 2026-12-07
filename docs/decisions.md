@@ -165,6 +165,26 @@ thay đổi các yêu cầu đã chốt ở đó.
   không ghi log đầu ra croc (đầu ra thường cũng in mật khẩu relay đầy đủ trong hướng dẫn nhận).
 - Chi tiết hợp đồng: `docs/handoffs/D-contract-requests.md`, mục D-CR-ready.
 
+### D-012 — Mã hóa payload đầu-cuối
+
+- 2026-11-30 · Người dùng giao đưa phần mã hóa từ `D_role` (commit `c22f204`, chính sách
+  D-CR-e2ee trong handoff của D) vào `maybe-final`. Chưa có review hợp đồng của A/B/D.
+- Mã hóa nội dung, tên/đường dẫn và manifest ở client; server lưu ciphertext cùng descriptor
+  đã ký và wrapped key. Fingerprint xác minh ngoài băng: SV nhập fingerprint GV khi tham gia,
+  GV nhập fingerprint từng SV đã kích hoạt khi giao đề. Payload cũ giữ plaintext (descriptor null).
+- Không mang theo tài khoản vận hành, dashboard giám sát và bảng `transfer_audit` của `D_role`
+  (contract v3 ở nhánh đó). Vì vậy contract ở đây là v2 và chỉ có migration 4; CSDL đã chạy
+  migration 5 của `D_role` sẽ bị server này từ chối vì mới hơn mã nguồn.
+- Đánh đổi: tạo bài và nộp bài bắt buộc mã hóa nên desktop 0.1.1 không làm việc được với server
+  mới; phải triển khai server và desktop cùng lúc.
+
+### D-013 — Hiển thị tốc độ truyền cho GV/SV
+
+- 2026-11-30 · Người dùng chọn đo ở app GV/SV, không ghi phía server.
+- Main đo từ tiến trình croc: tốc độ hiện tại theo cửa sổ trượt khoảng 3 giây; khi lượt croc
+  xong, trung bình = số byte / thời gian croc chạy (gồm bắt tay). Gửi qua hai trường tùy chọn của
+  `TransferEvent`; renderer hiện trong khung tiến trình của bài. Không thêm endpoint hay migration.
+
 ## Mẫu ghi một quyết định
 
 - Mã / ngày / trạng thái: đề xuất, đã thống nhất hoặc thay thế.

@@ -171,6 +171,7 @@ td button { margin: 2px; font-size: 13px; white-space: nowrap; }
 .receipt code { display: block; font-family: inherit; font-size: 12px; overflow-wrap: anywhere; }
 .transfer { background: var(--wash); }
 .transfer button { margin-top: 8px; }
+.transfer-speed { margin-top: 8px; color: var(--muted); font-size: 14px; font-variant-numeric: tabular-nums; }
 progress { width: 100%; height: 8px; margin-top: 12px; accent-color: var(--forest); }
 .surface { padding: clamp(16px, 3vw, 36px); }
 .settings { max-width: 940px; }

@@ -12,6 +12,7 @@ export interface SubmissionRow {
   total_size: number;
   file_count: number;
   manifest_json: string;
+  encryption_json: string | null;
   manifest_hash: string;
   storage_ref: string | null;
   collected_at: string | null;

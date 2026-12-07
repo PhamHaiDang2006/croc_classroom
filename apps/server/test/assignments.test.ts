@@ -9,8 +9,15 @@ import {
   StudentAssignmentSchema,
   type Manifest,
 } from '@croc-classroom/shared';
-import { fixtureManifest } from '@croc-classroom/shared/fixtures';
-import { activatedStudents, serverHarness, MINUTE, type AccountsHarness } from './helpers.js';
+import {
+  activatedStudents,
+  assignmentRecipients,
+  fixtureCipherManifest,
+  serverHarness,
+  signedEncryptedPayload,
+  MINUTE,
+  type AccountsHarness,
+} from './helpers.js';
 
 let h: AccountsHarness;
 afterEach(async () => {
@@ -21,9 +28,16 @@ const errorCode = (res: { json(): unknown }) => ApiErrorBodySchema.parse(res.jso
 const DEADLINE = '2026-11-24T16:59:59.000Z';
 
 async function createAssignment(gv: string, body: Record<string, unknown> = {}) {
+  const lecturerId = (h.db.prepare("SELECT id FROM users WHERE role = 'lecturer'").get() as { id: string }).id;
   return h.call('POST', '/assignments', {
     token: gv,
-    body: { title: 'Bài tập 1', description: 'Mô tả', deadlineAt: DEADLINE, manifest: fixtureManifest, ...body },
+    body: {
+      title: 'Bài tập 1',
+      description: 'Mô tả',
+      deadlineAt: DEADLINE,
+      encryption: signedEncryptedPayload(h, lecturerId, assignmentRecipients(h, lecturerId)),
+      ...body,
+    },
   });
 }
 
@@ -55,13 +69,13 @@ describe('GV tạo bài', () => {
       status: 'dang_tai_len',
       publishedAt: null,
       totalSize: 10,
-      fileCount: 3,
+      fileCount: 1,
       deadlineAt: DEADLINE,
       stats: { participants: 0, received: 0, seeding: 0, submitted: 0, late: 0, notSubmitted: 0 },
     });
     expect(assignment.codePhrase).toMatch(CODE_PHRASE_PATTERN);
     expect(IssuedTicketSchema.parse(ticket)).toMatchObject({ kind: 'gv_tai_len', assignmentId: assignment.id, totalBytes: 10 });
-    expect(h.issuer.issued[0]?.request).toMatchObject({ assignmentId: assignment.id, manifest: fixtureManifest, totalBytes: 10 });
+    expect(h.issuer.issued[0]?.request).toMatchObject({ assignmentId: assignment.id, manifest: fixtureCipherManifest, totalBytes: 10 });
   });
 
   it('code phrase không trùng giữa các bài', async () => {
@@ -74,14 +88,43 @@ describe('GV tạo bài', () => {
   it('manifest sai → VALIDATION_FAILED; quá số file → MANIFEST_INVALID; quá dung lượng → PAYLOAD_TOO_LARGE', async () => {
     const { gv } = await setup({ LIMIT_MAX_MANIFEST_FILES: '2', LIMIT_MAX_ASSIGNMENT_BYTES: '100' });
     const badPath: Manifest = { version: 1, files: [{ path: '../ngoai.txt', size: 1, sha256: 'a'.repeat(64) }] };
-    const bad = await createAssignment(gv, { manifest: badPath });
+    const lecturerId = (h.db.prepare("SELECT id FROM users WHERE role = 'lecturer'").get() as { id: string }).id;
+    const recipients = assignmentRecipients(h, lecturerId);
+    const bad = await createAssignment(gv, { encryption: signedEncryptedPayload(h, lecturerId, recipients, badPath) });
     expect([bad.statusCode, errorCode(bad)]).toEqual([400, 'VALIDATION_FAILED']);
 
-    const tooMany = await createAssignment(gv);
+    const validDescriptor = signedEncryptedPayload(h, lecturerId, recipients);
+    const badSignature = await createAssignment(gv, {
+      encryption: { ...validDescriptor, signature: Buffer.from('forged').toString('base64') },
+    });
+    expect([badSignature.statusCode, errorCode(badSignature)]).toEqual([400, 'VALIDATION_FAILED']);
+    const substitutedKey = await createAssignment(gv, {
+      encryption: {
+        ...validDescriptor,
+        recipients: validDescriptor.recipients.map((recipient, index) =>
+          index === 0 ? { ...recipient, fingerprint: 'b'.repeat(64) } : recipient,
+        ),
+      },
+    });
+    expect([substitutedKey.statusCode, errorCode(substitutedKey)]).toEqual([409, 'CONFLICT']);
+
+    const multiFileCipherManifest: Manifest = {
+      version: 1,
+      files: [
+        { path: 'a.bin', size: 1, sha256: 'a'.repeat(64) },
+        { path: 'b.bin', size: 1, sha256: 'b'.repeat(64) },
+        { path: 'c.bin', size: 1, sha256: 'c'.repeat(64) },
+      ],
+    };
+    const tooMany = await createAssignment(gv, {
+      encryption: signedEncryptedPayload(h, lecturerId, recipients, multiFileCipherManifest),
+    });
     expect([tooMany.statusCode, errorCode(tooMany)]).toEqual([422, 'MANIFEST_INVALID']);
 
-    const big: Manifest = { version: 1, files: [{ path: 'a.bin', size: 101, sha256: 'a'.repeat(64) }] };
-    const tooBig = await createAssignment(gv, { manifest: big });
+    const big: Manifest = { version: 1, files: [{ path: 'payload.bin', size: 101, sha256: 'a'.repeat(64) }] };
+    const tooBig = await createAssignment(gv, {
+      encryption: signedEncryptedPayload(h, lecturerId, recipients, big),
+    });
     expect([tooBig.statusCode, errorCode(tooBig)]).toEqual([413, 'PAYLOAD_TOO_LARGE']);
     expect(h.issuer.issued).toEqual([]);
   });
@@ -116,7 +159,7 @@ describe('phát hành', () => {
     const { assignment } = (await createAssignment(gv)).json();
     await publish(assignment.id);
     const detail = LecturerAssignmentDetailSchema.parse((await h.call('GET', `/assignments/${assignment.id}`, { token: gv })).json());
-    expect(detail).toMatchObject({ status: 'da_phat_hanh', publishedAt: h.clock.now().toISOString(), manifest: fixtureManifest });
+    expect(detail).toMatchObject({ status: 'da_phat_hanh', publishedAt: h.clock.now().toISOString(), manifest: fixtureCipherManifest });
     expect(h.db.prepare('SELECT storage_ref FROM assignments').get()).toEqual({ storage_ref: `assignments/${assignment.id}/payload` });
 
     const firstPublished = detail.publishedAt;
@@ -148,7 +191,7 @@ describe('SV nhập code phrase', () => {
     const res = await h.call('POST', '/join', { token: sv['20210001']!.token, body: { codePhrase: typed } });
     expect(res.statusCode).toBe(200);
     const joined = StudentAssignmentDetailSchema.parse(res.json());
-    expect(joined).toMatchObject({ id: assignment.id, manifest: fixtureManifest, receivedAt: null, latestReceipt: null });
+    expect(joined).toMatchObject({ id: assignment.id, manifest: fixtureCipherManifest, receivedAt: null, latestReceipt: null });
 
     h.clock.advance(MINUTE);
     const again = StudentAssignmentDetailSchema.parse(
@@ -156,6 +199,21 @@ describe('SV nhập code phrase', () => {
     );
     expect(again.joinedAt).toBe(joined.joinedAt);
     expect((await h.call('GET', `/assignments/${assignment.id}`, { token: gv })).json().stats.participants).toBe(1);
+  });
+
+  it('từ chối SV kích hoạt sau phát hành vì payload không cấp khóa cho SV đó', async () => {
+    const { gv } = await setup();
+    const { assignment } = (await createAssignment(gv)).json();
+    await publish(assignment.id);
+    const lateStudent = (await activatedStudents(h, gv, ['20210004']))['20210004']!;
+
+    const response = await h.call('POST', '/join', {
+      token: lateStudent.token,
+      body: { codePhrase: assignment.codePhrase },
+    });
+
+    expect([response.statusCode, errorCode(response)]).toEqual([409, 'CRYPTO_KEY_MISSING']);
+    expect(h.db.prepare('SELECT COUNT(*) AS n FROM participants WHERE student_id = ?').get(lateStudent.id)).toEqual({ n: 0 });
   });
 
   it('xen code bài đã tham gia giữa các lần đoán không xoá bộ đếm (review M0–M3, lỗi high)', async () => {
@@ -306,13 +364,12 @@ describe('sửa và xoá bài', () => {
   it('chỉ sửa tiêu đề, mô tả, hạn nộp; không sửa được file', async () => {
     const { gv } = await setup();
     const { assignment } = (await createAssignment(gv)).json();
-    const otherManifest = { version: 1, files: [{ path: 'khac.txt', size: 1, sha256: 'b'.repeat(64) }] };
     const res = await h.call('PATCH', `/assignments/${assignment.id}`, {
       token: gv,
-      body: { title: '  Bài 1 (sửa) ', deadlineAt: null, manifest: otherManifest },
+      body: { title: '  Bài 1 (sửa) ', deadlineAt: null },
     });
     expect(LecturerAssignmentSchema.parse(res.json())).toMatchObject({ title: 'Bài 1 (sửa)', deadlineAt: null, description: 'Mô tả' });
-    expect((await h.call('GET', `/assignments/${assignment.id}`, { token: gv })).json().manifest).toEqual(fixtureManifest);
+    expect((await h.call('GET', `/assignments/${assignment.id}`, { token: gv })).json().manifest).toEqual(fixtureCipherManifest);
 
     expect(errorCode(await h.call('PATCH', `/assignments/${assignment.id}`, { token: gv, body: {} }))).toBe('VALIDATION_FAILED');
     expect(errorCode(await h.call('PATCH', '/assignments/00000000-0000-4000-8000-000000009999', { token: gv, body: { title: 'x' } }))).toBe('NOT_FOUND');

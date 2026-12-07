@@ -37,20 +37,25 @@ describe('mock IPC (MOCK — không chứng minh luồng thật)', () => {
 
   it('kiểm tra đầu vào như main process', async () => {
     const api = createMockCrocApi({ ...fast, loggedInAs: 'student' });
-    const result = await api.invoke('student.join', { codePhrase: 'khong hop le' });
+    const result = await api.invoke('student.join', { codePhrase: 'khong hop le', expectedFingerprint: 'a'.repeat(64) });
     expect(result.ok).toBe(false);
     expect(!result.ok && result.error.code).toBe('INVALID_INPUT');
   });
 
   it('SV vào bài, nhận đề, nộp bài và có biên nhận', async () => {
     const api = createMockCrocApi({ ...fast, loggedInAs: 'student' });
-    const joined = await api.invoke('student.join', { codePhrase: fixtureCredentials.codePhrase.toUpperCase() });
+    const joined = await api.invoke('student.join', {
+      codePhrase: fixtureCredentials.codePhrase.toUpperCase(),
+      expectedFingerprint: 'a'.repeat(64),
+    });
     expect(joined.ok).toBe(true);
 
     const fetch = await api.invoke('student.fetch', { assignmentId: fixtureIds.assignmentPublished });
     if (!fetch.ok) throw new Error('fetch lỗi');
     const fetchEvents = await waitForPhase(api, fetch.data.operationId, ['succeeded', 'failed']);
     expect(fetchEvents.map((e) => e.phase)).toEqual(['preparing', 'transferring', 'transferring', 'verifying', 'succeeded']);
+    expect(fetchEvents.some((e) => e.phase === 'transferring' && e.bytesPerSecond !== undefined)).toBe(true);
+    expect(fetchEvents.at(-1)?.transferStats?.averageBytesPerSecond).toBeGreaterThan(0);
 
     const pick = await api.invoke('dialog.pickPayload', { mode: 'directory' });
     if (!pick.ok || !pick.data) throw new Error('pick lỗi');

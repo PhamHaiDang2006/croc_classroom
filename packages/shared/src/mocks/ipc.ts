@@ -2,7 +2,7 @@
  * Mock `window.croc` chạy hoàn toàn trong bộ nhớ, không cần Electron, server hay croc.
  * Để A làm giao diện trước khi B xong main/preload. Chạy được trong trình duyệt (không dùng Node.js).
  *
- * Đây là MOCK: không chứng minh luồng thật hoạt động. Hành vi bám theo hợp đồng IPC v1 và fixture.
+ * Đây là MOCK: không chứng minh luồng thật hoạt động. Hành vi bám theo hợp đồng IPC hiện tại và fixture.
  */
 import type { AppErrorCode } from '../errors.js';
 import {
@@ -93,16 +93,24 @@ export function createMockCrocApi(options: MockCrocApiOptions = {}): MockCrocApi
     const operationId = nextId('op');
     const base = { operationId, kind, assignmentId, bytesTotal };
     const at = () => new Date().toISOString();
+    // Số đo giả: tốc độ tính theo khoảng cách giữa các bước mock, không phản ánh mạng thật.
+    const stepSeconds = Math.max(stepMs, 1) / 1000;
+    const bytesPerSecond = Math.ceil(bytesTotal / 2) / stepSeconds;
+    const transferStats = {
+      bytes: bytesTotal,
+      durationMs: Math.max(1, stepMs * 2),
+      averageBytesPerSecond: (bytesTotal * 1000) / Math.max(1, stepMs * 2),
+    };
     const steps: Omit<TransferEvent, 'operationId' | 'kind' | 'assignmentId' | 'bytesTotal' | 'at'>[] = [
       { phase: 'preparing', bytesDone: 0 },
       { phase: 'transferring', bytesDone: Math.floor(bytesTotal / 2) },
-      { phase: 'transferring', bytesDone: bytesTotal },
-      { phase: 'verifying', bytesDone: bytesTotal },
+      { phase: 'transferring', bytesDone: bytesTotal, bytesPerSecond },
+      { phase: 'verifying', bytesDone: bytesTotal, transferStats },
     ];
     steps.forEach((step, i) => setTimeout(() => emit('transfer', { ...base, ...step, at: at() }), stepMs * (i + 1)));
     setTimeout(() => {
       if (outcome === 'succeeded') {
-        emit('transfer', { ...base, phase: 'succeeded', bytesDone: bytesTotal, at: at(), ...onSuccess?.() });
+        emit('transfer', { ...base, phase: 'succeeded', bytesDone: bytesTotal, transferStats, at: at(), ...onSuccess?.() });
       } else {
         emit('transfer', {
           ...base,
@@ -158,6 +166,25 @@ export function createMockCrocApi(options: MockCrocApiOptions = {}): MockCrocApi
         user = null;
         emit('session', { reason: 'logged_out' });
         return ok(session());
+
+      case 'crypto.status':
+        return ok({ fingerprint: 'a'.repeat(64), recoveryRequired: false });
+      case 'crypto.exportRecovery':
+        return ok({ saved: true, phrase: 'mock-recovery-phrase-not-a-real-secret' });
+      case 'crypto.importRecovery':
+        return ok({ fingerprint: 'a'.repeat(64) });
+      case 'crypto.roster':
+        return requireRole('lecturer') ?? ok({
+          students: students
+            .filter((student) => student.activated && !student.disabled)
+            .map((student) => ({
+              userId: student.id,
+              mssv: student.mssv,
+              fullName: student.fullName,
+              fingerprint: 'b'.repeat(64),
+            })),
+        });
+
 
       case 'settings.get':
         return ok(settings);

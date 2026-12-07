@@ -27,3 +27,16 @@ Bản này triển khai phạm vi desktop của B trực tiếp trên nền hợ
 - A/B/D chạy với dịch vụ vé, WebSocket và VPS worker thật. Kiểm tra GV phát hành, SV nhận và nộp, GV thu đúng phiên bản, seeder mất kết nối và chuyển nguồn. Server trên nhánh này có phần giả/placeholder, nên chưa nghiệm thu E2E nhiều máy.
 - B và người có máy đích build, cài và thực hiện gửi/nhận trên Linux và hai kiến trúc macOS. Windows đã thử ứng dụng đóng gói, chưa thử toàn bộ trải nghiệm cài/gỡ trên máy sạch.
 - A review IPC, D review engine v1. Bản bàn giao này không thay cho xác nhận review hợp đồng của các bên.
+
+## Cập nhật 2026-11-30: mã hóa đầu-cuối và tốc độ truyền (contract v2)
+
+- **Đã code:** phần desktop mã hóa lấy từ `D_role` (`c22f204`), bỏ tài khoản vận hành. Main tạo và
+  đăng ký identity key, lưu bằng `safeStorage`, có backup/restore bằng recovery phrase và ghim
+  fingerprint. Jobs mã hóa trước khi tải đề/nộp bài, giải mã sau khi nhận đề/thu bài; cache seeder
+  chỉ giữ ciphertext. Thêm `transfer-meter.ts`: sự kiện `transfer` mang `bytesPerSecond` khi đang
+  truyền và `transferStats` khi lượt croc xong; renderer hiện trong khung tiến trình của bài.
+- **Đã test:** `npm run check` trên Linux x64, Node 24.21.0: 24 file, 322 test đạt, gồm unit test
+  bộ đo, test loopback kiểm `transferStats` và test relay croc cục bộ. Bản xem thử renderer (mock)
+  hiện dòng số đo sau khi nhận đề; mock không chứng minh luồng thật.
+- **Chưa làm:** chưa chạy app Electron với server và relay thật trên nhánh này, chưa thử đa máy qua
+  VPS với dữ liệu mã hóa, chưa đóng gói bản mới. A cần review IPC `crypto.*` và hai trường tốc độ.

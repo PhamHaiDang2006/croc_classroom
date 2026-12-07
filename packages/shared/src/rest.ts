@@ -12,6 +12,8 @@ import {
 } from './common.js';
 import {
   ActivationCodeIssuedSchema,
+  CryptoKeyRegistrationSchema,
+  CryptoKeyResponseSchema,
   ClientConfigSchema,
   CollectTicketSchema,
   HealthSchema,
@@ -29,8 +31,8 @@ import {
   TicketResultReportSchema,
   UserSchema,
 } from './dto.js';
+import { EncryptedPayloadSchema } from './crypto.js';
 import type { ApiErrorCode } from './errors.js';
-import { ManifestSchema } from './manifest.js';
 
 /**
  * Hợp đồng REST v1. Mỗi endpoint là một đối tượng định nghĩa: server dùng để đăng ký route và
@@ -45,7 +47,7 @@ import { ManifestSchema } from './manifest.js';
  * - Tài nguyên không thuộc quyền người gọi trả NOT_FOUND (không tiết lộ sự tồn tại).
  */
 
-export type HttpMethod = 'GET' | 'POST' | 'PATCH' | 'DELETE';
+export type HttpMethod = 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE';
 /** `none`: không cần đăng nhập. `any`: GV hoặc SV. */
 export type AuthRequirement = 'none' | 'any' | 'lecturer' | 'student';
 export type SuccessStatus = 200 | 201 | 204;
@@ -153,7 +155,7 @@ export const CreateAssignmentRequestSchema = z.object({
   title: TitleSchema,
   description: DescriptionSchema.default(''),
   deadlineAt: TimestampSchema.nullable(),
-  manifest: ManifestSchema,
+  encryption: EncryptedPayloadSchema,
 });
 export type CreateAssignmentRequest = z.input<typeof CreateAssignmentRequestSchema>;
 
@@ -265,6 +267,39 @@ export const endpoints = {
     successStatus: 201,
     errors: ['NOT_FOUND'],
   }),
+  registerCryptoKey: defineEndpoint({
+    method: 'PUT',
+    path: '/me/crypto-key',
+    auth: 'any',
+    summary: 'Đăng ký khóa công khai mã hóa của tài khoản; không bao giờ nhận khóa riêng.',
+    body: CryptoKeyRegistrationSchema,
+    response: CryptoKeyResponseSchema,
+    errors: ['CONFLICT'],
+  }),
+  myCryptoKey: defineEndpoint({
+    method: 'GET',
+    path: '/me/crypto-key',
+    auth: 'any',
+    summary: 'Lấy khóa công khai đã đăng ký của tài khoản hiện tại.',
+    response: CryptoKeyResponseSchema,
+    errors: ['NOT_FOUND'],
+  }),
+  lecturerCryptoKey: defineEndpoint({
+    method: 'GET',
+    path: '/lecturer/crypto-key',
+    auth: 'student',
+    summary: 'Lấy khóa công khai của giảng viên để xác minh fingerprint độc lập.',
+    response: CryptoKeyResponseSchema,
+    errors: ['NOT_FOUND'],
+  }),
+  studentCryptoKeys: defineEndpoint({
+    method: 'GET',
+    path: '/students/crypto-keys',
+    auth: 'lecturer',
+    summary: 'Lấy khóa công khai đã kích hoạt của roster để bọc khóa bài.',
+    response: z.object({ keys: z.array(CryptoKeyResponseSchema) }),
+    errors: ['CRYPTO_KEY_MISSING'],
+  }),
 
   // ------------------------------------------------ bài tập (C)
   createAssignment: defineEndpoint({
@@ -328,7 +363,7 @@ export const endpoints = {
     summary: 'Nhập code phrase. Chỉ bài đã phát hành. Gọi lại khi đã tham gia trả lại cùng thông tin.',
     body: z.object({ codePhrase: CodePhraseInputSchema }),
     response: StudentAssignmentDetailSchema,
-    errors: ['CODE_PHRASE_INVALID', 'ASSIGNMENT_FULL'],
+    errors: ['CODE_PHRASE_INVALID', 'ASSIGNMENT_FULL', 'CRYPTO_KEY_MISSING'],
   }),
   myAssignments: defineEndpoint({
     method: 'GET',
@@ -375,7 +410,7 @@ export const endpoints = {
     summary:
       'Xin vé nop_bai. Gọi lại huỷ vé nop_bai chưa kết thúc của chính SV cho bài này. Biên nhận có khi VPS xác minh xong (WS ticket.updated hoặc GET /tickets/:id).',
     params: IdParams,
-    body: z.object({ manifest: ManifestSchema }),
+    body: z.object({ encryption: EncryptedPayloadSchema }),
     response: z.object({ ticket: IssuedTicketSchema }),
     successStatus: 201,
     errors: ['NOT_FOUND', 'NOT_PARTICIPANT', 'MANIFEST_INVALID', 'PAYLOAD_TOO_LARGE', 'CAPACITY_EXHAUSTED'],

@@ -140,4 +140,21 @@ CREATE TABLE payload_gc (
 );
 `,
   },
+  {
+    id: 4,
+    name: 'end-to-end-encryption',
+    sql: `
+CREATE TABLE crypto_public_keys (
+  user_id             TEXT PRIMARY KEY REFERENCES users (id) ON DELETE CASCADE,
+  version             INTEGER NOT NULL CHECK (version = 1),
+  exchange_public_key TEXT NOT NULL,
+  signing_public_key  TEXT NOT NULL,
+  fingerprint         TEXT NOT NULL UNIQUE,
+  created_at          TEXT NOT NULL
+);
+ALTER TABLE assignments ADD COLUMN encryption_json TEXT;
+ALTER TABLE submissions ADD COLUMN encryption_json TEXT;
+ALTER TABLE tickets ADD COLUMN encryption_json TEXT;
+`,
+  },
 ];

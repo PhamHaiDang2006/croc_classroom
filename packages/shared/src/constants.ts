@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 /** Phiên bản hợp đồng REST/WS/IPC. Tăng khi có thay đổi không tương thích. */
-export const CONTRACT_VERSION = 1;
+export const CONTRACT_VERSION = 2;
 
 export const ROLES = ['lecturer', 'student'] as const;
 export const RoleSchema = z.enum(ROLES);

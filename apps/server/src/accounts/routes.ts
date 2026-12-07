@@ -10,6 +10,10 @@ export function accountRoutes(service: AccountsService): RouteModule {
     registerEndpoint(app, endpoints.activate, ({ body, request }) => service.activate(body, request.ip), deps);
     registerEndpoint(app, endpoints.logout, async ({ request }) => service.logoutToken(bearerToken(request)), deps);
     registerEndpoint(app, endpoints.me, async ({ auth }) => service.me(auth), deps);
+    registerEndpoint(app, endpoints.registerCryptoKey, async ({ auth, body }) => service.registerCryptoKey(auth.userId, body), deps);
+    registerEndpoint(app, endpoints.myCryptoKey, async ({ auth }) => service.myCryptoKey(auth.userId), deps);
+    registerEndpoint(app, endpoints.lecturerCryptoKey, async () => service.lecturerCryptoKey(), deps);
+    registerEndpoint(app, endpoints.studentCryptoKeys, async () => ({ keys: service.studentCryptoKeys() }), deps);
 
     registerEndpoint(app, endpoints.importStudents, async ({ body }) => service.importStudents(body.csv), deps);
     registerEndpoint(app, endpoints.listStudents, async () => ({ students: service.listStudents() }), deps);

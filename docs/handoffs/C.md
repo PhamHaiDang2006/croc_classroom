@@ -172,3 +172,15 @@ SQLite `synchronous = NORMAL` có thể mất biên nhận khi mất điện; kh
 - **A**:
   - Review `ipc.ts` từ góc nhìn giao diện.
   - Thử `createMockCrocApi()` và báo những gì còn thiếu cho các màn hình.
+
+## Cập nhật 2026-11-30: mã hóa đầu-cuối (contract v2)
+
+- **Đã code:** phần server/shared mã hóa lấy từ `D_role` (`c22f204`), bỏ role `operator`, migration 5,
+  `transfer_audit` và endpoint giám sát. `CONTRACT_VERSION = 2`. Migration 4 thêm
+  `crypto_public_keys` và cột `encryption_json` (null = bản cũ plaintext). Tạo bài và nộp bài nhận
+  `encryption` thay `manifest`; server kiểm key, chữ ký, fingerprint, roster và chỉ lưu ciphertext.
+  `TransferEvent` (IPC) thêm hai trường tốc độ tùy chọn, không đổi REST/WS.
+- **Đã test:** `npm run check` đạt (24 file, 322 test), gồm test migration, phân quyền khóa, chữ ký
+  sai, SV kích hoạt muộn và callback upload/nộp ràng buộc manifest ciphertext.
+- **Chưa làm:** chưa chạy với CSDL đã triển khai. CSDL nào đã chạy migration 5 của `D_role` sẽ bị
+  từ chối khi khởi động. Chưa có review của A/B/D cho contract v2.

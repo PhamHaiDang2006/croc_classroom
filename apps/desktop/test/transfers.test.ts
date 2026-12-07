@@ -42,6 +42,7 @@ it.each([true, false])(
         (e) => events.push(e),
         () => {},
         () => [],
+        { trustedFingerprint: () => undefined },
       );
       const input = join(dir, 'input'),
         output = join(dir, 'output');
@@ -58,6 +59,13 @@ it.each([true, false])(
       await jobs.running.get(operationId)!.done;
       expect((await receiver.done).ok).toBe(true);
       expect(events.at(-1)?.phase).toBe(withReceipt ? 'succeeded' : 'failed');
+      // The croc leg itself succeeded in both cases, so it is measured either way.
+      const measured = events.filter((e) => e.transferStats);
+      expect(measured.length).toBeGreaterThan(0);
+      expect(measured.at(-1)!.transferStats).toMatchObject({ bytes: ticket.totalBytes });
+      expect(measured.at(-1)!.transferStats!.durationMs).toBeGreaterThan(0);
+      expect(measured.at(-1)!.transferStats!.averageBytesPerSecond).toBeGreaterThan(0);
+      expect(events.some((e) => e.phase === 'transferring' && e.transferStats)).toBe(false);
       if (withReceipt) {
         expect(events.at(-1)?.receipt).toEqual(info.receipt);
         expect(JSON.parse(await readFile(join(dir, 'receipts', ticket.assignmentId), 'utf8'))).toEqual(
@@ -83,6 +91,7 @@ function harness(dir: string) {
     (e) => events.push(e),
     () => {},
     () => [],
+    { trustedFingerprint: () => undefined },
   );
   return { api, engine, events, jobs };
 }

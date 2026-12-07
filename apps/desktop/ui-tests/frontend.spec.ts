@@ -39,6 +39,8 @@ test("student joins, receives files and sees a receipt only after submission com
 }) => {
   await page.goto("/?role=student");
   await page.getByLabel("Mã bài từ giảng viên").fill("sai-ma-bai-123");
+  // Fingerprint khóa của giảng viên trong mock IPC.
+  await page.getByLabel(/Fingerprint giảng viên/).fill("a".repeat(64));
   await page.getByRole("button", { name: "Tham gia bài" }).click();
   await expect(page.getByRole("alert")).toContainText("Code không đúng");
   await page.getByLabel("Mã bài từ giảng viên").fill("sao-mai-xanh-042");
@@ -47,6 +49,7 @@ test("student joins, receives files and sees a receipt only after submission com
   await expect(
     page.getByRole("button", { name: /Mở thư mục bài/ }),
   ).toBeVisible();
+  await expect(page.getByText(/Đã truyền .* trung bình/)).toBeVisible();
   await page.getByRole("button", { name: "Chọn thư mục", exact: true }).click();
   await page.getByRole("button", { name: /Cần chú ý/ }).click();
   await expect(page.getByRole('button', { name: 'Mở bài tập' })).toBeVisible();
@@ -137,6 +140,7 @@ test("desktop and mobile layouts fit the viewport and allow logout", async ({
 test('failed transfer never creates a success receipt', async ({ page }) => {
   await page.goto('/?role=student&outcome=failed');
   await page.getByLabel('Mã bài từ giảng viên').fill('sao-mai-xanh-042');
+  await page.getByLabel(/Fingerprint giảng viên/).fill('a'.repeat(64));
   await page.getByRole('button', { name: 'Tham gia bài' }).click();
   await page.getByRole('button', { name: 'Chọn thư mục', exact: true }).click();
   await page.getByRole('button', { name: 'Kiểm tra bài nộp' }).click();
