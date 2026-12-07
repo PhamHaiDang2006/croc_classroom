@@ -23,6 +23,22 @@ gsap.registerPlugin(useGSAP);
 
 const motionQuery = "(prefers-reduced-motion: no-preference)";
 
+/** Phần tử khớp `selector` trong `scope`. Trang hiện tại có thể không có (ví dụ chưa có bài tập nào). */
+const present = (scope: HTMLElement | null, selector: string) =>
+  scope ? Array.from(scope.querySelectorAll(selector)) : [];
+
+/** Chỉ thêm hiệu ứng khi có phần tử, để GSAP không cảnh báo "target not found" ra console. */
+function reveal(
+  timeline: gsap.core.Timeline,
+  targets: Element[],
+  from: gsap.TweenVars,
+  to: gsap.TweenVars,
+  position?: gsap.Position,
+) {
+  if (targets.length) timeline.fromTo(targets, from, to, position);
+  return timeline;
+}
+
 const date = (value: string | null) =>
   value
     ? new Intl.DateTimeFormat("vi-VN", {
@@ -207,10 +223,10 @@ function Login({
     const media = gsap.matchMedia();
     media.add(motionQuery, () => {
       const timeline = gsap.timeline({ defaults: { ease: "power2.out" } });
-      timeline
-        .fromTo(".folder-cover", { autoAlpha: 0, xPercent: -3 }, { autoAlpha: 1, xPercent: 0, duration: 0.42 })
-        .fromTo(".login-card", { autoAlpha: 0, y: 18 }, { autoAlpha: 1, y: 0, duration: 0.36 }, "-=0.18")
-        .fromTo(".login-card > *", { autoAlpha: 0, y: 8 }, { autoAlpha: 1, y: 0, duration: 0.22, stagger: 0.045 }, "-=0.08");
+      const scope = loginRef.current;
+      reveal(timeline, present(scope, ".folder-cover"), { autoAlpha: 0, xPercent: -3 }, { autoAlpha: 1, xPercent: 0, duration: 0.42 });
+      reveal(timeline, present(scope, ".login-card"), { autoAlpha: 0, y: 18 }, { autoAlpha: 1, y: 0, duration: 0.36 }, "-=0.18");
+      reveal(timeline, present(scope, ".login-card > *"), { autoAlpha: 0, y: 8 }, { autoAlpha: 1, y: 0, duration: 0.22, stagger: 0.045 }, "-=0.08");
     });
     return () => media.revert();
   }, { scope: loginRef });
@@ -400,18 +416,19 @@ function Workspace({
     const media = gsap.matchMedia();
     media.add(motionQuery, () => {
       const timeline = gsap.timeline({ defaults: { ease: "power2.out" } });
-      timeline
-        .fromTo(".page-heading", { autoAlpha: 0, y: 12 }, { autoAlpha: 1, y: 0, duration: 0.28 })
-        .fromTo(".motion-panel", { autoAlpha: 0, y: 16 }, { autoAlpha: 1, y: 0, duration: 0.34, stagger: 0.065 }, "-=0.1")
-        .fromTo(".assignment-item", { autoAlpha: 0, x: -10 }, { autoAlpha: 1, x: 0, duration: 0.24, stagger: 0.035 }, "-=0.18")
-        .fromTo(".attention-row", { autoAlpha: 0, x: -10 }, { autoAlpha: 1, x: 0, duration: 0.24, stagger: 0.045 }, "-=0.18");
+      const scope = workspaceRef.current;
+      reveal(timeline, present(scope, ".page-heading"), { autoAlpha: 0, y: 12 }, { autoAlpha: 1, y: 0, duration: 0.28 });
+      reveal(timeline, present(scope, ".motion-panel"), { autoAlpha: 0, y: 16 }, { autoAlpha: 1, y: 0, duration: 0.34, stagger: 0.065 }, "-=0.1");
+      reveal(timeline, present(scope, ".assignment-item"), { autoAlpha: 0, x: -10 }, { autoAlpha: 1, x: 0, duration: 0.24, stagger: 0.035 }, "-=0.18");
+      reveal(timeline, present(scope, ".attention-row"), { autoAlpha: 0, x: -10 }, { autoAlpha: 1, x: 0, duration: 0.24, stagger: 0.045 }, "-=0.18");
     });
     return () => media.revert();
   }, { scope: workspaceRef, dependencies: [page], revertOnUpdate: true });
   useGSAP(() => {
     const media = gsap.matchMedia();
     media.add(motionQuery, () => {
-      gsap.fromTo(".detail", { autoAlpha: 0, x: 12 }, { autoAlpha: 1, x: 0, duration: 0.24, ease: "power2.out" });
+      const detail = present(workspaceRef.current, ".detail");
+      if (detail.length) gsap.fromTo(detail, { autoAlpha: 0, x: 12 }, { autoAlpha: 1, x: 0, duration: 0.24, ease: "power2.out" });
     });
     return () => media.revert();
   }, { scope: workspaceRef, dependencies: [selected], revertOnUpdate: true });
@@ -751,23 +768,29 @@ function Workspace({
                     });
                   }}
                 >
-                  <label htmlFor="join-code">Mã bài từ giảng viên</label>
-                  <input
-                    id="join-code"
-                    name="code"
-                    placeholder="Ví dụ: sao-mai-xanh-042"
-                    required
-                  />
-                  <label htmlFor="join-fingerprint">Fingerprint giảng viên (xác minh qua kênh độc lập)</label>
-                  <input
-                    id="join-fingerprint"
-                    name="fingerprint"
-                    minLength={64}
-                    maxLength={64}
-                    pattern="[0-9a-fA-F]{64}"
-                    placeholder="64 ký tự hex do giảng viên cung cấp"
-                    required
-                  />
+                  <div className="join-field">
+                    <label htmlFor="join-code">Mã bài từ giảng viên</label>
+                    <input
+                      id="join-code"
+                      name="code"
+                      placeholder="Ví dụ: sao-mai-xanh-042"
+                      required
+                    />
+                  </div>
+                  <div className="join-field join-fingerprint">
+                    <label htmlFor="join-fingerprint">Fingerprint giảng viên (xác minh qua kênh độc lập)</label>
+                    <input
+                      id="join-fingerprint"
+                      name="fingerprint"
+                      minLength={64}
+                      maxLength={64}
+                      pattern="[0-9a-fA-F]{64}"
+                      placeholder="64 ký tự hex do giảng viên cung cấp"
+                      spellCheck={false}
+                      autoComplete="off"
+                      required
+                    />
+                  </div>
                   <button disabled={busy} className={!detail ? "primary" : ""}>
                     Tham gia bài
                   </button>

@@ -156,11 +156,15 @@ td button { margin: 2px; font-size: 13px; white-space: nowrap; }
 .submissions .hint { margin: 8px 0; }
 .status-good { color: #276647; }
 .delete-action { margin-top: 16px; color: var(--danger); }
-.join-form { display: flex; flex-direction: row; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-bottom: 24px; }
-.join-form input { width: min(100%, 320px); }
+.join-form { display: flex; flex-direction: row; flex-wrap: wrap; align-items: flex-end; gap: 12px; margin-bottom: 24px; }
+.join-field { display: flex; flex-direction: column; gap: 6px; flex: 1 1 220px; min-width: 0; }
+.join-field.join-fingerprint { flex: 2 1 360px; }
+.join-field input { width: 100%; }
+.join-fingerprint input { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 14px; }
+.join-fingerprint input::placeholder { font-family: "Be Vietnam Pro", sans-serif; }
 .join-form label { font-size: 14px; }
-.join-form > button.primary { align-self: center; }
-.join-form small { color: var(--muted); }
+.join-form > button { flex: none; min-height: 44px; }
+.join-form small { flex-basis: 100%; color: var(--muted); }
 .student-action { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; background: var(--wash); }
 .student-action p, .submit-section > p, .transfer { font-size: 14px; }
 .submit-section > p { margin: 6px 0 16px; color: var(--muted); }
