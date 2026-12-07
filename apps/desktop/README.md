@@ -35,4 +35,6 @@ DMG cho macOS vẫn phải build trên Mac.
 
 - Windows x64 tạo bộ cài NSIS. Với bản nội bộ chưa ký, kiểm tra nguồn gốc và checksum của bộ cài trước khi chọn **More info → Run anyway** nếu Windows cho phép.
 - macOS tạo DMG. Kéo ứng dụng vào Applications. Nếu Gatekeeper chặn bản nội bộ đã xác minh, dùng mục Privacy & Security của macOS để cho phép riêng ứng dụng.
-- Linux x64 tạo AppImage. Cấp quyền thực thi cho file rồi mở trên máy hỗ trợ AppImage.
+- Linux x64 tạo AppImage. Cấp quyền thực thi cho file (`chmod +x`) rồi mở. Ubuntu 22.04 trở đi không cài sẵn
+  FUSE 2 nên AppImage báo `dlopen(): error loading libfuse.so.2`. Khi đó cài `libfuse2t64` (Ubuntu 24.04) hoặc
+  `libfuse2` (22.04), hoặc chạy không cần FUSE: `./"Croc Classroom-0.2.0.AppImage" --appimage-extract-and-run`.

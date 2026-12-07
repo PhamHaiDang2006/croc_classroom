@@ -67,5 +67,10 @@ Bản này triển khai phạm vi desktop của B trực tiếp trên nền hợ
 - **Chưa làm:**
   - Tài khoản giảng viên trên VPS (người dùng tự tạo và đặt mật khẩu).
   - Chưa truyền file thật qua VPS, chưa thử nhiều máy, nhiều hệ điều hành hay mạng trường.
-  - Chưa đóng gói bộ cài 0.2.0.
+- **Bộ cài 0.2.0 (đã build, chưa phát hành):**
+  - `Croc Classroom-0.2.0.AppImage` (Linux x64) và `Croc Classroom Setup 0.2.0.exe` (Windows x64 NSIS,
+    build từ Linux qua `electronuserland/builder:wine`); cả hai đều có croc 10.7.0 và đều chưa ký.
+  - AppImage đã mở được trên Ubuntu 24.04 (cần FUSE 2 hoặc `--appimage-extract-and-run`): màn hình
+    đăng nhập, `app.getVersion()` 0.2.0, có `main.log`.
+  - Bộ cài Windows chưa chạy thử trên máy Windows.
 
