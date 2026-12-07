@@ -10,22 +10,41 @@ import {
   type IpcInput,
 } from '@croc-classroom/shared';
 import { Desktop } from './desktop.js';
+import { MainLog } from './log.js';
 import { publicError } from './rest.js';
 
 let window: BrowserWindow | undefined;
 let tray: Tray | undefined;
 let desktop: Desktop | undefined;
 let quitting = false;
+/** Ghi vì sao app thoát hay cửa sổ biến mất; xem `log.ts`. */
+const log = new MainLog(join(app.getPath('userData'), 'logs', 'main.log'));
+log.write('start', `v${app.getVersion()} electron ${process.versions.electron} ${process.platform}-${process.arch} pid ${process.pid}`);
+process.on('uncaughtExceptionMonitor', (error, origin) => log.write(`uncaught exception (${origin})`, error));
+// Ở tiến trình chính Electron chỉ cảnh báo, không thoát; ghi lại thay cho cảnh báo đó.
+process.on('unhandledRejection', (reason) => log.write('unhandled rejection', reason));
+process.on('exit', (code) => log.write('exit', `code ${code}`));
+app.on('render-process-gone', (_event, _contents, details) =>
+  log.write('renderer gone', `${details.reason} exitCode ${details.exitCode}`),
+);
+app.on('child-process-gone', (_event, details) =>
+  log.write('child process gone', `${details.type} ${details.name ?? ''} ${details.reason} exitCode ${details.exitCode}`),
+);
+app.on('will-quit', () => log.write('will-quit'));
 if (process.platform === 'win32') app.setAppUserModelId('org.crocclassroom.desktop');
 const reveal = () => {
   window?.show();
   window?.focus();
 };
-if (!app.requestSingleInstanceLock()) app.quit();
+if (!app.requestSingleInstanceLock()) {
+  log.write('quit', 'another instance is running');
+  app.quit();
+}
 else {
   app.on('second-instance', reveal);
   app.on('activate', reveal);
   app.on('before-quit', (event) => {
+    log.write('before-quit', quitting ? 'closing done' : 'closing session first');
     if (!quitting && desktop) {
       event.preventDefault();
       quitting = true;
@@ -106,24 +125,35 @@ else {
       tray.setContextMenu(
         Menu.buildFromTemplate([
           { label: 'Mở lớp học', click: reveal },
-          { label: 'Thoát', click: () => app.quit() },
+          {
+            label: 'Thoát',
+            click: () => {
+              log.write('quit', 'tray menu');
+              app.quit();
+            },
+          },
         ]),
       );
       tray.on('click', reveal);
       win.on('close', (event) => {
         if (!quitting && service.isSharing()) {
+          log.write('window close', 'hidden to tray while sharing');
           event.preventDefault();
           win.hide();
-        }
+        } else log.write('window close');
       });
       win.on('closed', () => {
+        log.write('quit', 'main window closed');
         window = undefined;
         app.quit();
       });
+      win.on('unresponsive', () => log.write('window unresponsive'));
+      win.on('responsive', () => log.write('window responsive'));
       await win.loadFile(page);
       win.show();
     })
-    .catch(() => {
+    .catch((error: unknown) => {
+      log.write('startup failed', error);
       app.exit(1);
     });
 }

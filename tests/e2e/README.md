@@ -16,7 +16,9 @@ npm run build
 node tests/e2e/classroom.mjs
 ```
 
-Trên Linux không có màn hình, chạy lệnh cuối qua `xvfb-run`. Dữ liệu tạm bị xoá khi kịch bản kết thúc.
+Trên Linux không có màn hình, chạy lệnh cuối qua `xvfb-run`. Dữ liệu tạm bị xoá khi kịch bản kết thúc; nếu kịch bản
+lỗi, nó in `main.log` của app giảng viên và sinh viên trước khi xoá. `keystore.cjs` bỏ cờ `--password-store=basic` mà
+Playwright thêm vào, để app dùng kho khóa thật của hệ điều hành (cần cho mã hóa đầu–cuối).
 
 Kịch bản kiểm tra lần lượt:
 

@@ -17,6 +17,7 @@ const url='http://127.0.0.1:'+port;
 const env={...process.env,CROC_BINARY:binary,DB_PATH:join(root,'db.sqlite'),DATA_DIR:root,HOST:'127.0.0.1',PORT:String(port),RELAY_ADDRESS:'127.0.0.1:29881',RELAY_PASS:randomBytes(24).toString('hex'),LOG_LEVEL:'silent',DEV_FAKE_TRANSFERS:'false',LIMIT_VPS_TRANSFER_SLOTS:'1',LIMIT_TICKET_MIN_SECONDS:'12'};
 const password=randomBytes(20).toString('hex');
 const children=[],desktops=[];
+let passed=false;
 function start(bin,args,env){const child=spawn(bin,args,{env,stdio:'ignore',windowsHide:true});children.push({child,closed:new Promise(r=>child.once('close',r))});}
 async function client(role){
   const runtime=await _electron.launch({args:['-r',resolve('tests/e2e/keystore.cjs'),'--user-data-dir='+join(root,role),resolve('apps/desktop')]});
@@ -109,8 +110,14 @@ try{
   await gv.call('assignments.delete',{assignmentId});
   assert.deepEqual(await sv.call('student.listAssignments'),[]);
   console.log('Authenticated peer seeding and deletion passed.');
+  passed=true;
 }finally{
   for(const d of desktops.reverse())await d.close();
+  // Thư mục tạm bị xoá ngay sau đây: in log tiến trình chính của từng app khi kịch bản lỗi.
+  if(!passed)for(const role of ['lecturer','student']){
+    const log=await readFile(join(root,role,'logs','main.log'),'utf8').catch(()=>'(không có log)');
+    console.error(`--- main.log (${role}) ---\n${log}`);
+  }
   for(const {child,closed} of children.reverse()){child.kill();await closed;}
   await rm(root,{recursive:true,force:true,maxRetries:5,retryDelay:200});
 }

@@ -199,6 +199,16 @@ thay đổi các yêu cầu đã chốt ở đó.
   bài cũ không mã hóa) cũng hiện "Gói mã hóa". Bảng bài nộp của GV không hiện số file nên
   `submissions.list` giữ nguyên số liệu server.
 
+### D-015 — Log tiến trình chính của app desktop
+
+- 2026-12-07 · Người dùng giao sau khi app GV tự thoát giữa lúc thu bài trong 1/22 lần chạy e2e mà
+  không để lại dấu vết (lỗi khởi động bị nuốt bởi `app.exit(1)`, không có log).
+- Ghi `logs/main.log` trong thư mục dữ liệu app, đồng bộ, tối đa 1 MB + một bản cũ. Chỉ sự kiện vòng
+  đời và lỗi, che chuỗi dài giống bí mật; UUID và đường dẫn được giữ để tra cứu.
+- Dùng `uncaughtExceptionMonitor` để không đổi hành vi mặc định của Electron; thêm listener
+  `unhandledRejection` không đổi hành vi vì tiến trình chính Electron chỉ cảnh báo (đã thử).
+- Chưa có nút mở thư mục log trong giao diện; người dùng tự mở theo đường dẫn ở README của main.
+
 ## Mẫu ghi một quyết định
 
 - Mã / ngày / trạng thái: đề xuất, đã thống nhất hoặc thay thế.
