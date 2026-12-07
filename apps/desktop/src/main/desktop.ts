@@ -14,6 +14,7 @@ import {
   type AppSettings,
   type EncryptedPayload,
   type Manifest,
+  type Receipt,
   type IpcChannel,
   type IpcInput,
   type IpcOutput,
@@ -123,6 +124,18 @@ export class Desktop {
   }
   private canStoreKeys() {
     return this.canPersist();
+  }
+  private async receipt(account: Account, assignmentId: string): Promise<Receipt | null> {
+    try {
+      return await account.api.call('myReceipt', assignmentId);
+    } catch (e) {
+      if (e instanceof ClientError && e.code === 'NOT_FOUND') return null;
+      if (e instanceof ClientError && e.code === 'OFFLINE') {
+        const path = join(account.files.root, 'receipts', assignmentId);
+        if (await exists(path)) return ReceiptSchema.parse(JSON.parse(await readFile(path, 'utf8')));
+      }
+      throw e;
+    }
   }
   /** Bài chi tiết: bài cũ không mã hóa thì manifest server là thật, ghi lại để danh sách cũng hiện đúng. */
   private async contentsOf<T extends { id: string; fileCount: number; totalSize: number; manifest: Manifest; encryption: EncryptedPayload | null }>(
@@ -565,7 +578,7 @@ export class Desktop {
           a.jobs.config.limits.maxSubmissionBytes,
         );
         const { ticket } = await a.api.call('submit', p.assignmentId, { encryption });
-        return a.jobs.submit(ticket, staged);
+        return a.jobs.submit(ticket, staged, manifest);
       } catch (error) {
         await rm(staged, { recursive: true, force: true });
         throw error;
@@ -573,16 +586,8 @@ export class Desktop {
     },
     'student.getReceipt': async (p) => {
       const a = this.current;
-      try {
-        return await a.api.call('myReceipt', p.assignmentId);
-      } catch (e) {
-        if (e instanceof ClientError && e.code === 'NOT_FOUND') return null;
-        if (e instanceof ClientError && e.code === 'OFFLINE') {
-          const path = join(a.files.root, 'receipts', p.assignmentId);
-          if (await exists(path)) return ReceiptSchema.parse(JSON.parse(await readFile(path, 'utf8')));
-        }
-        throw e;
-      }
+      const receipt = await this.receipt(a, p.assignmentId);
+      return receipt && withContents(receipt, await a.files.contents(receipt.submissionId, 'submission'));
     },
   };
 }

@@ -193,9 +193,11 @@ thay đổi các yêu cầu đã chốt ở đó.
   server khi mở chi tiết) và ghép vào dữ liệu IPC; thêm `filesHidden` cho trường hợp chưa biết.
 - Không chọn cách thêm manifest mã hóa riêng vào descriptor để SV xem trước danh sách file: phải
   đổi REST/descriptor đã ký và migration; có thể làm sau nếu cần.
+- Biên nhận của SV làm cùng cách: máy SV nhớ danh sách file của bản đã nộp theo mã bài nộp.
 - Giới hạn: máy chưa nhận đề (hoặc GV đăng nhập máy khác) thấy "Gói mã hóa"; dòng danh sách của
-  bài cũ không mã hóa cũng vậy cho tới khi mở chi tiết. Biên nhận và bảng bài nộp vẫn hiện số
-  file của gói mã hóa.
+  bài cũ không mã hóa cũng vậy cho tới khi mở chi tiết. Biên nhận của bản nộp từ máy khác (hoặc
+  bài cũ không mã hóa) cũng hiện "Gói mã hóa". Bảng bài nộp của GV không hiện số file nên
+  `submissions.list` giữ nguyên số liệu server.
 
 ## Mẫu ghi một quyết định
 

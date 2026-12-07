@@ -236,14 +236,17 @@ export class Jobs {
       this.onCache(ticket.assignmentId);
     });
   }
-  submit(ticket: IssuedTicket, dir: string) {
+  /** `contents`: danh sách file thật trước khi mã hóa, để biên nhận hiện đúng số file. */
+  submit(ticket: IssuedTicket, dir: string, contents: Manifest) {
     return this.start('submit', ticket.assignmentId, async (job) => {
       try {
         await this.move(job, ticket, dir, true);
         job.update('verifying');
         const receipt = await this.confirm(job, ticket);
-        if (receipt)
+        if (receipt) {
+          await this.files.rememberContents(receipt.submissionId, contents, 'submission');
           await writeAtomic(join(this.files.root, 'receipts', ticket.assignmentId), JSON.stringify(receipt));
+        }
         return receipt;
       } finally {
         await rm(dir, { recursive: true, force: true });

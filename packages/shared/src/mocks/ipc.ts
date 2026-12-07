@@ -374,7 +374,8 @@ export function createMockCrocApi(options: MockCrocApiOptions = {}): MockCrocApi
       case 'student.getReceipt': {
         const denied = requireRole('student');
         if (denied) return denied;
-        return ok(receipts.get((data as { assignmentId: string }).assignmentId) ?? null);
+        const receipt = receipts.get((data as { assignmentId: string }).assignmentId);
+        return ok(receipt ? { ...receipt, filesHidden: false } : null);
       }
     }
     return fail('INVALID_INPUT', `Kênh không tồn tại: ${String(channel)}`);

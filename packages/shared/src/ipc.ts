@@ -75,9 +75,9 @@ export interface PayloadSelection {
 }
 
 /**
- * Nội dung đề như app thấy. Server chỉ biết gói mã hóa (một file `payload.bin`), nên app thay
- * `fileCount`, `totalSize` và `manifest` bằng danh sách file thật khi máy đã biết: GV từ lúc tạo bài,
- * SV sau khi nhận và giải mã đề.
+ * Nội dung đề hoặc bài nộp như app thấy. Server chỉ biết gói mã hóa (một file `payload.bin`), nên app
+ * thay `fileCount`, `totalSize` (và `manifest` nếu có) bằng danh sách file thật khi máy đã biết: với đề,
+ * GV từ lúc tạo bài, SV sau khi nhận và giải mã đề; với biên nhận, máy SV đã nộp bản đó.
  */
 export interface AssignmentContents {
   /** true khi danh sách file thật còn nằm trong gói mã hóa; số liệu lúc đó là của gói mã hóa. */
@@ -86,6 +86,7 @@ export interface AssignmentContents {
 export type LecturerAssignmentView = LecturerAssignment & AssignmentContents;
 export type LecturerAssignmentDetailView = LecturerAssignmentDetail & AssignmentContents;
 export type StudentAssignmentDetailView = StudentAssignmentDetail & AssignmentContents;
+export type ReceiptView = Receipt & AssignmentContents;
 
 /** Trạng thái cục bộ trên máy SV, ghép với dữ liệu server. */
 export interface StudentAssignmentView extends StudentAssignment, AssignmentContents {
@@ -205,7 +206,7 @@ export interface IpcOutputs {
   'student.fetch': { operationId: string };
   'student.submit': { operationId: string };
   /** null nếu chưa nộp. */
-  'student.getReceipt': Receipt | null;
+  'student.getReceipt': ReceiptView | null;
 }
 
 export type IpcChannel = keyof typeof ipcInputSchemas;

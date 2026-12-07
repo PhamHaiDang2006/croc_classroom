@@ -112,8 +112,11 @@ Kết quả chạy với mock không chứng minh luồng thật. Thông tin đ�
   `student.join/listAssignments/getAssignment`) thêm `filesHidden` (bắt buộc): main thay ba trường
   trên bằng danh sách file thật khi máy đã biết (GV từ lúc tạo bài, SV sau khi nhận và giải mã đề;
   lưu ở `contents/<assignmentId>.json` trong thư mục tài khoản) và đặt `filesHidden = false`.
-  Chưa biết thì giữ số liệu gói mã hóa và `filesHidden = true`; renderer hiện "Gói mã hóa". Chỉ
-  đổi IPC, không đổi REST hay `CONTRACT_VERSION`. Xem D-014.
+  Chưa biết thì giữ số liệu gói mã hóa và `filesHidden = true`; renderer hiện "Gói mã hóa".
+- `student.getReceipt` trả `Receipt` kèm `filesHidden` theo cùng quy tắc: máy SV nhớ danh sách
+  file thật của bản nộp ở `submission-contents/<submissionId>.json` khi nhận được biên nhận.
+  `manifestHash` giữ nguyên (mã băm manifest gói mã hóa mà server xác nhận).
+- Chỉ đổi IPC, không đổi REST hay `CONTRACT_VERSION`. Xem D-014.
 
 **Lỗi REST**
 - Body lỗi luôn là `{ error: { code, message, details? } }`; HTTP status theo `ERROR_HTTP_STATUS`.

@@ -10,7 +10,7 @@ import type {
   LecturerAssignmentView,
   LecturerAssignmentDetailView,
   PayloadSelection,
-  Receipt,
+  ReceiptView,
   SessionState,
   Student,
   StudentAssignmentDetailView,
@@ -381,7 +381,7 @@ function Workspace({
   const [recoveryPhrase, setRecoveryPhrase] = useState<string | null>(null);
   const [importPhrase, setImportPhrase] = useState("");
   const [transfers, setTransfers] = useState<Record<string, TransferEvent>>({});
-  const [receipt, setReceipt] = useState<Receipt | null>(null);
+  const [receipt, setReceipt] = useState<ReceiptView | null>(null);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -1195,7 +1195,7 @@ function Workspace({
                               </p>
                               <p>
                                 {receipt.isLate ? "Nộp trễ hạn" : "Đúng hạn"} ·{" "}
-                                {receipt.fileCount} file
+                                {contents(receipt)}
                               </p>
                               <small>Mã băm xác nhận</small>
                               <code>{receipt.manifestHash}</code>
