@@ -289,6 +289,7 @@ export class Jobs {
             workDir = plaintextDir;
           }
           await this.folders.installWork(this.settings().workDir, id, title, workDir, workManifest);
+          await this.files.rememberContents(id, workManifest);
           await this.confirm(job, ticket);
           this.onCache(id);
           return;

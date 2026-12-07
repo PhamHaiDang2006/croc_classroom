@@ -99,11 +99,21 @@ Kết quả chạy với mock không chứng minh luồng thật. Thông tin đ�
 
 **Tốc độ truyền (IPC, v2)**
 - Main đo ở chính máy GV/SV cho mọi lượt croc (tải đề, nhận đề, nộp bài, thu bài, chia sẻ).
-  `bytesPerSecond` chỉ có khi `phase = transferring` và đã có ít nhất hai mốc tiến trình trong
-  cửa sổ trượt khoảng 3 giây (croc chỉ báo khi số byte tăng nên file nhỏ có thể không có).
+  `bytesPerSecond` chỉ có khi `phase = transferring`, tính trên cửa sổ trượt khoảng 3 giây với
+  mốc 0 byte lúc croc bắt đầu làm mẫu đầu, và bỏ qua khi khoảng đo ngắn hơn 250 ms (croc chỉ báo
+  khi số byte tăng và hay báo theo cụm, nên file nhỏ có thể không có).
 - `transferStats` có từ khi lượt croc thành công: `bytes` là số byte qua croc (gói mã hóa,
   không phải dung lượng plaintext), `durationMs` tính từ lúc croc chạy nên gồm thời gian bắt
   tay; lượt nhận đề thử lại thay bằng số đo mới. Đây là số đo phía client, server không lưu.
+
+**Nội dung đề hiển thị (IPC, v2)**
+- Server chỉ thấy gói mã hóa nên `fileCount`/`totalSize`/`manifest` trong DTO bài tập là của một
+  file `payload.bin`. Các kênh IPC trả bài tập (`assignments.list/get/create/update`,
+  `student.join/listAssignments/getAssignment`) thêm `filesHidden` (bắt buộc): main thay ba trường
+  trên bằng danh sách file thật khi máy đã biết (GV từ lúc tạo bài, SV sau khi nhận và giải mã đề;
+  lưu ở `contents/<assignmentId>.json` trong thư mục tài khoản) và đặt `filesHidden = false`.
+  Chưa biết thì giữ số liệu gói mã hóa và `filesHidden = true`; renderer hiện "Gói mã hóa". Chỉ
+  đổi IPC, không đổi REST hay `CONTRACT_VERSION`. Xem D-014.
 
 **Lỗi REST**
 - Body lỗi luôn là `{ error: { code, message, details? } }`; HTTP status theo `ERROR_HTTP_STATUS`.

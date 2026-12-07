@@ -185,6 +185,18 @@ thay đổi các yêu cầu đã chốt ở đó.
   xong, trung bình = số byte / thời gian croc chạy (gồm bắt tay). Gửi qua hai trường tùy chọn của
   `TransferEvent`; renderer hiện trong khung tiến trình của bài. Không thêm endpoint hay migration.
 
+### D-014 — Hiện số file thật của đề đã mã hóa
+
+- 2026-12-07 · Người dùng giao sửa lỗi GV/SV thấy "1 file" cho đề nhiều file sau khi có D-012.
+- Server chỉ biết gói mã hóa nên không thể trả số file thật mà không lộ tên file. App desktop tự
+  nhớ danh sách file thật (GV khi tạo bài, SV khi nhận đề; bài cũ không mã hóa thì lấy manifest
+  server khi mở chi tiết) và ghép vào dữ liệu IPC; thêm `filesHidden` cho trường hợp chưa biết.
+- Không chọn cách thêm manifest mã hóa riêng vào descriptor để SV xem trước danh sách file: phải
+  đổi REST/descriptor đã ký và migration; có thể làm sau nếu cần.
+- Giới hạn: máy chưa nhận đề (hoặc GV đăng nhập máy khác) thấy "Gói mã hóa"; dòng danh sách của
+  bài cũ không mã hóa cũng vậy cho tới khi mở chi tiết. Biên nhận và bảng bài nộp vẫn hiện số
+  file của gói mã hóa.
+
 ## Mẫu ghi một quyết định
 
 - Mã / ngày / trạng thái: đề xuất, đã thống nhất hoặc thay thế.

@@ -7,13 +7,13 @@ import type {
   AppSettings,
   CrocApi,
   IpcResult,
-  LecturerAssignment,
-  LecturerAssignmentDetail,
+  LecturerAssignmentView,
+  LecturerAssignmentDetailView,
   PayloadSelection,
   Receipt,
   SessionState,
   Student,
-  StudentAssignmentDetail,
+  StudentAssignmentDetailView,
   StudentAssignmentView,
   SubmissionRowView,
   TransferEvent,
@@ -37,6 +37,9 @@ const size = (bytes: number) =>
       ? `${(bytes / 1024).toFixed(1)} KB`
       : `${(bytes / 1048576).toFixed(1)} MB`;
 const rate = (bytesPerSecond: number) => `${size(Math.round(bytesPerSecond))}/giây`;
+/** Số file thật khi app đã biết; nếu chưa, đề còn nằm trong gói mã hóa nên chỉ biết dung lượng gói. */
+const contents = (a: { filesHidden: boolean; fileCount: number; totalSize: number }) =>
+  a.filesHidden ? `Gói mã hóa · ${size(a.totalSize)}` : `${a.fileCount} file · ${size(a.totalSize)}`;
 const duration = (ms: number) =>
   ms < 1000
     ? `${Math.round(ms)} ms`
@@ -362,13 +365,13 @@ function Workspace({
   const [page, setPage] = useState<"assignments" | "attention" | "students" | "settings">(
     "assignments",
   );
-  const [assignments, setAssignments] = useState<LecturerAssignment[]>([]);
+  const [assignments, setAssignments] = useState<LecturerAssignmentView[]>([]);
   const [studentAssignments, setStudentAssignments] = useState<
     StudentAssignmentView[]
   >([]);
   const [selected, setSelected] = useState("");
   const [detail, setDetail] = useState<
-    LecturerAssignmentDetail | StudentAssignmentDetail | null
+    LecturerAssignmentDetailView | StudentAssignmentDetailView | null
   >(null);
   const [rows, setRows] = useState<SubmissionRowView[]>([]);
   const [students, setStudents] = useState<Student[]>([]);
@@ -826,9 +829,7 @@ function Workspace({
                           </span>
                         </div>
                         <h3>{a.title}</h3>
-                        <p>
-                          {a.fileCount} file · {size(a.totalSize)}
-                        </p>
+                        <p>{contents(a)}</p>
                         <div className="item-footer">
                           <span>
                             {a.deadlineAt
@@ -974,9 +975,7 @@ function Workspace({
                         </div>
                         <div>
                           <small>Bộ đề</small>
-                          <span>
-                            {detail.fileCount} file · {size(detail.totalSize)}
-                          </span>
+                          <span>{contents(detail)}</span>
                         </div>
                         {lecturer && (
                           <button
@@ -1052,17 +1051,23 @@ function Workspace({
                           )}
                         </section>
                       )}
-                      <details className="files">
-                        <summary>
-                          Xem {detail.manifest.files.length} file trong đề
-                        </summary>
-                        {detail.manifest.files.map((f) => (
-                          <div key={f.path}>
-                            <span>{f.path}</span>
-                            <span>{size(f.size)}</span>
-                          </div>
-                        ))}
-                      </details>
+                      {detail.filesHidden ? (
+                        <p className="files">
+                          Danh sách file được mã hóa cùng nội dung đề, sẽ hiện sau khi nhận đề.
+                        </p>
+                      ) : (
+                        <details className="files">
+                          <summary>
+                            Xem {detail.manifest.files.length} file trong đề
+                          </summary>
+                          {detail.manifest.files.map((f) => (
+                            <div key={f.path}>
+                              <span>{f.path}</span>
+                              <span>{size(f.size)}</span>
+                            </div>
+                          ))}
+                        </details>
+                      )}
                       {lecturer ? (
                         <section className="submissions">
                           <div className="section-label">

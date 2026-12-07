@@ -12,6 +12,8 @@ import {
   ReceiptSchema,
   UserSchema,
   type AppSettings,
+  type EncryptedPayload,
+  type Manifest,
   type IpcChannel,
   type IpcInput,
   type IpcOutput,
@@ -30,6 +32,7 @@ import {
   sealPayload,
   type CryptoIdentity,
 } from './encryption.js';
+import { withContents } from './contents.js';
 import { DeadlineReminders } from './deadline-reminders.js';
 import { Connection, subnets, type Emit } from './socket.js';
 
@@ -120,6 +123,14 @@ export class Desktop {
   }
   private canStoreKeys() {
     return this.canPersist();
+  }
+  /** Bài chi tiết: bài cũ không mã hóa thì manifest server là thật, ghi lại để danh sách cũng hiện đúng. */
+  private async contentsOf<T extends { id: string; fileCount: number; totalSize: number; manifest: Manifest; encryption: EncryptedPayload | null }>(
+    account: Account,
+    row: T,
+  ) {
+    if (row.encryption === null) await account.files.rememberContents(row.id, row.manifest);
+    return withContents(row, await account.files.contents(row.id));
   }
   private async persistTrustPin(account: Account, userId: string, fingerprint: string) {
     account.trustPins.set(userId, Sha256HexSchema.parse(fingerprint));
@@ -426,8 +437,12 @@ export class Desktop {
     'students.setDisabled': async (p) =>
       this.current.api.call('updateStudent', p.studentId, { disabled: p.disabled }),
     'students.reissueActivation': async (p) => this.current.api.call('reissueActivationCode', p.studentId),
-    'assignments.list': async () => (await this.current.api.call('listAssignments')).assignments,
-    'assignments.get': async (p) => this.current.api.call('getAssignment', p.assignmentId),
+    'assignments.list': async () => {
+      const a = this.current;
+      const { assignments } = await a.api.call('listAssignments');
+      return Promise.all(assignments.map(async (row) => withContents(row, await a.files.contents(row.id))));
+    },
+    'assignments.get': async (p) => this.contentsOf(this.current, await this.current.api.call('getAssignment', p.assignmentId)),
     'assignments.create': async ({ selectionId, verifiedFingerprints, ...info }) => {
       const a = this.current;
       const { dir, manifest } = a.files.selected(selectionId);
@@ -456,7 +471,11 @@ export class Desktop {
         const { assignment, ticket } = await a.api.call('createAssignment', undefined, { ...info, encryption });
         const pending = join(a.files.root, 'uploads', assignment.id);
         await rename(staged, pending);
-        return { assignment, ...a.jobs.upload(ticket, pending, encryption.ciphertextManifest) };
+        await a.files.rememberContents(assignment.id, manifest);
+        return {
+          assignment: withContents(assignment, manifest),
+          ...a.jobs.upload(ticket, pending, encryption.ciphertextManifest),
+        };
       } catch (error) {
         await rm(staged, { recursive: true, force: true });
         throw error;
@@ -469,12 +488,17 @@ export class Desktop {
       const { ticket } = await a.api.call('renewUploadTicket', p.assignmentId);
       return a.jobs.upload(ticket, dir, manifest);
     },
-    'assignments.update': async (p) => this.current.api.call('updateAssignment', p.assignmentId, p.changes),
+    'assignments.update': async (p) => {
+      const a = this.current;
+      const row = await a.api.call('updateAssignment', p.assignmentId, p.changes);
+      return withContents(row, await a.files.contents(row.id));
+    },
     'assignments.delete': async (p) => {
       const a = this.current;
       await a.api.call('deleteAssignment', p.assignmentId);
       a.ws.withdraw(p.assignmentId);
       await a.files.clear(p.assignmentId);
+      await a.files.forgetContents(p.assignmentId);
       await rm(join(a.files.root, 'uploads', p.assignmentId), { recursive: true, force: true });
       return null;
     },
@@ -499,7 +523,7 @@ export class Desktop {
         throw new ClientError('KEY_FINGERPRINT_MISMATCH', 'Fingerprint giảng viên không khớp. Hãy xác minh qua kênh độc lập.');
       }
       await this.persistTrustPin(a, lecturerKey.userId, lecturerKey.fingerprint);
-      return a.api.call('join', undefined, p);
+      return this.contentsOf(a, await a.api.call('join', undefined, p));
     },
     'student.listAssignments': async () => {
       const a = this.current;
@@ -508,13 +532,14 @@ export class Desktop {
         assignments.map(async (row) => {
           const work = await a.jobs.work(row.id);
           return {
-            ...row,
+            ...withContents(row, await a.files.contents(row.id)),
             local: { hasWorkCopy: !!work && (await exists(work)), seeding: a.ws.sharing(row.id) },
           };
         }),
       );
     },
-    'student.getAssignment': async (p) => this.current.api.call('myAssignment', p.assignmentId),
+    'student.getAssignment': async (p) =>
+      this.contentsOf(this.current, await this.current.api.call('myAssignment', p.assignmentId)),
     'student.fetch': async (p) => {
       const a = this.current;
       const detail = await a.api.call('myAssignment', p.assignmentId);

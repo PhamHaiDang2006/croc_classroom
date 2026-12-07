@@ -118,4 +118,21 @@ export class LocalFiles {
     this.holdings.delete(id);
     await rm(dirname(this.cache(id)), { recursive: true, force: true });
   }
+  /** Danh sách file thật của đề (bên trong gói mã hóa), tách khỏi cache vì cache có thể bị xoá. */
+  private contentsFile(id: string) {
+    return join(this.root, 'contents', IdSchema.parse(id) + '.json');
+  }
+  async rememberContents(id: string, manifest: Manifest) {
+    await writeAtomic(this.contentsFile(id), JSON.stringify(ManifestSchema.parse(manifest)));
+  }
+  async contents(id: string): Promise<Manifest | undefined> {
+    try {
+      return ManifestSchema.parse(JSON.parse(await readFile(this.contentsFile(id), 'utf8')));
+    } catch {
+      return undefined;
+    }
+  }
+  async forgetContents(id: string) {
+    await rm(this.contentsFile(id), { force: true });
+  }
 }

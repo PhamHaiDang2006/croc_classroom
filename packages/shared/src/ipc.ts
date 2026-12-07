@@ -74,8 +74,21 @@ export interface PayloadSelection {
   totalSize: number;
 }
 
+/**
+ * Nội dung đề như app thấy. Server chỉ biết gói mã hóa (một file `payload.bin`), nên app thay
+ * `fileCount`, `totalSize` và `manifest` bằng danh sách file thật khi máy đã biết: GV từ lúc tạo bài,
+ * SV sau khi nhận và giải mã đề.
+ */
+export interface AssignmentContents {
+  /** true khi danh sách file thật còn nằm trong gói mã hóa; số liệu lúc đó là của gói mã hóa. */
+  filesHidden: boolean;
+}
+export type LecturerAssignmentView = LecturerAssignment & AssignmentContents;
+export type LecturerAssignmentDetailView = LecturerAssignmentDetail & AssignmentContents;
+export type StudentAssignmentDetailView = StudentAssignmentDetail & AssignmentContents;
+
 /** Trạng thái cục bộ trên máy SV, ghép với dữ liệu server. */
-export interface StudentAssignmentView extends StudentAssignment {
+export interface StudentAssignmentView extends StudentAssignment, AssignmentContents {
   local: {
     /** Đã có bản làm bài trong thư mục làm bài. */
     hasWorkCopy: boolean;
@@ -175,20 +188,20 @@ export interface IpcOutputs {
   'students.setDisabled': Student;
   'students.reissueActivation': ActivationCodeIssued;
 
-  'assignments.list': LecturerAssignment[];
-  'assignments.get': LecturerAssignmentDetail;
+  'assignments.list': LecturerAssignmentView[];
+  'assignments.get': LecturerAssignmentDetailView;
   /** Tiến trình tải lên theo dõi qua sự kiện `transfer` với `operationId`. */
-  'assignments.create': { assignment: LecturerAssignment; operationId: string };
+  'assignments.create': { assignment: LecturerAssignmentView; operationId: string };
   'assignments.retryUpload': { operationId: string };
-  'assignments.update': LecturerAssignment;
+  'assignments.update': LecturerAssignmentView;
   'assignments.delete': null;
 
   'submissions.list': SubmissionRowView[];
   'submissions.collectNow': null;
 
-  'student.join': StudentAssignmentDetail;
+  'student.join': StudentAssignmentDetailView;
   'student.listAssignments': StudentAssignmentView[];
-  'student.getAssignment': StudentAssignmentDetail;
+  'student.getAssignment': StudentAssignmentDetailView;
   'student.fetch': { operationId: string };
   'student.submit': { operationId: string };
   /** null nếu chưa nộp. */

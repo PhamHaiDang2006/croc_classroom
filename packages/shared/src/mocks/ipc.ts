@@ -243,12 +243,13 @@ export function createMockCrocApi(options: MockCrocApiOptions = {}): MockCrocApi
       }
 
       case 'assignments.list':
-        return requireRole('lecturer') ?? ok(assignments);
+        // Dữ liệu mẫu không mã hóa: danh sách file luôn biết.
+        return requireRole('lecturer') ?? ok(assignments.map((a) => ({ ...a, filesHidden: false })));
       case 'assignments.get': {
         const denied = requireRole('lecturer');
         if (denied) return denied;
         const found = assignments.find((a) => a.id === (data as { assignmentId: string }).assignmentId);
-        return found ? ok({ ...found, manifest: fixtureManifest }) : fail('NOT_FOUND', 'Không tìm thấy bài');
+        return found ? ok({ ...found, manifest: fixtureManifest, filesHidden: false }) : fail('NOT_FOUND', 'Không tìm thấy bài');
       }
       case 'assignments.create': {
         const denied = requireRole('lecturer');
@@ -273,7 +274,7 @@ export function createMockCrocApi(options: MockCrocApiOptions = {}): MockCrocApi
           setTimeout(() => emit('assignment', { assignmentId: assignment.id, change: 'published' }), 0);
           return {};
         });
-        return ok({ assignment, operationId });
+        return ok({ assignment: { ...assignment, filesHidden: false }, operationId });
       }
       case 'assignments.retryUpload': {
         const denied = requireRole('lecturer');
@@ -290,7 +291,7 @@ export function createMockCrocApi(options: MockCrocApiOptions = {}): MockCrocApi
         const found = assignments.find((a) => a.id === assignmentId);
         if (!found) return fail('NOT_FOUND', 'Không tìm thấy bài');
         Object.assign(found, Object.fromEntries(Object.entries(changes).filter(([, v]) => v !== undefined)));
-        return ok(found);
+        return ok({ ...found, filesHidden: false });
       }
       case 'assignments.delete': {
         const denied = requireRole('lecturer');
@@ -316,7 +317,7 @@ export function createMockCrocApi(options: MockCrocApiOptions = {}): MockCrocApi
         }
         const detail = { ...clone(fixtureStudentAssignmentDetail), receivedAt: null, latestReceipt: null, joinedAt: new Date().toISOString() };
         if (!joined.has(detail.id)) joined.set(detail.id, detail);
-        return ok(joined.get(detail.id)!);
+        return ok({ ...joined.get(detail.id)!, filesHidden: false });
       }
       case 'student.listAssignments': {
         const denied = requireRole('student');
@@ -324,6 +325,7 @@ export function createMockCrocApi(options: MockCrocApiOptions = {}): MockCrocApi
         const views: StudentAssignmentView[] = [...joined.values()].map(({ manifest: _m, ...rest }) => ({
           ...rest,
           latestReceipt: receipts.get(rest.id) ?? null,
+          filesHidden: false,
           local: { hasWorkCopy: rest.receivedAt !== null, seeding: rest.receivedAt !== null && settings.seedingEnabled },
         }));
         return ok(views);
@@ -332,7 +334,7 @@ export function createMockCrocApi(options: MockCrocApiOptions = {}): MockCrocApi
         const denied = requireRole('student');
         if (denied) return denied;
         const found = joined.get((data as { assignmentId: string }).assignmentId);
-        return found ? ok(found) : fail('NOT_FOUND', 'Chưa tham gia bài này');
+        return found ? ok({ ...found, filesHidden: false }) : fail('NOT_FOUND', 'Chưa tham gia bài này');
       }
       case 'student.fetch': {
         const denied = requireRole('student');
